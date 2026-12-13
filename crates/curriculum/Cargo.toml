@@ -1,0 +1,9 @@
+[package]
+name = "curriculum"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+scratch-ast = { path = "../scratch-ast" }
+scratch-vm = { path = "../scratch-vm" }
+serde.workspace = true
