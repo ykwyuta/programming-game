@@ -4,10 +4,12 @@ import {
     existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
     realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
+const toolchain = "1.92.0";
 const target = "wasm32-unknown-unknown";
 const maxAssetBytes = 25 * 1024 * 1024;
 const buildRoot = join(root, "target");
@@ -31,12 +33,23 @@ function hash(bytes) {
     return createHash("sha256").update(bytes).digest("hex").slice(0, 20);
 }
 
-function bindgenCli() {
+function rustEnvironment() {
+    const cargoHome = process.env.CARGO_HOME || join(homedir(), ".cargo");
+    const paths = [join(cargoHome, "bin"), process.env.PATH].filter(Boolean);
+    const env = { ...process.env, PATH: paths.join(delimiter) };
+    if (process.platform !== "win32") {
+        run("bash", ["tools/build-cloudflare.sh", toolchain], { env });
+        env.RUSTUP_TOOLCHAIN = toolchain;
+    }
+    return env;
+}
+
+function bindgenCli(env) {
     const lock = readFileSync(join(root, "Cargo.lock"), "utf8");
     const versions = [...lock.matchAll(/^name = "wasm-bindgen"\r?\nversion = "([0-9.]+)"$/gm)];
     if (versions.length !== 1) throw new Error("Expected one wasm-bindgen version in Cargo.lock.");
     const [, version] = versions[0];
-    const installed = spawnSync("wasm-bindgen", ["--version"], { encoding: "utf8" });
+    const installed = spawnSync("wasm-bindgen", ["--version"], { encoding: "utf8", env });
     if (installed.stdout?.trim() === `wasm-bindgen ${version}`) {
         return "wasm-bindgen";
     }
@@ -44,7 +57,7 @@ function bindgenCli() {
     const tools = join(buildRoot, "cloudflare-tools", version);
     const executable = join(tools, "bin", process.platform === "win32" ? "wasm-bindgen.exe" : "wasm-bindgen");
     if (!existsSync(executable)) {
-        run("cargo", ["install", "wasm-bindgen-cli", "--locked", "--version", version, "--root", tools]);
+        run("cargo", ["install", "wasm-bindgen-cli", "--locked", "--version", version, "--root", tools], { env });
     }
     return executable;
 }
@@ -92,22 +105,23 @@ function build() {
 
     const bank = readFileSync(join(root, "assets", "audio", "voice_guides.bin"));
     const voiceDirectory = `audio/${hash(bank)}`;
-    const bindgen = bindgenCli();
-    run("rustup", ["target", "add", target]);
+    const env = rustEnvironment();
+    run("rustup", ["target", "add", target], { env });
+    const bindgen = bindgenCli(env);
     run("cargo", [
         "build", "--locked", "--release", "--target", target, "--package", "web-app", "--features", "external-voice",
     ], {
-        env: { ...process.env, WEB_GUIDE_DIRECTORY: voiceDirectory },
+        env: { ...env, WEB_GUIDE_DIRECTORY: voiceDirectory },
     });
 
-    const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], { capture: true }));
+    const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], { capture: true, env }));
     const wasm = join(metadata.target_directory, target, "release", "web-app.wasm");
     const appDirectory = `app/${hash(readFileSync(wasm))}`;
     const staging = mkdtempSync(join(buildRoot, "cloudflare-staging-"));
     try {
         const output = join(staging, appDirectory);
         mkdirSync(output, { recursive: true });
-        run(bindgen, ["--target", "web", "--out-dir", output, "--out-name", "game", "--no-typescript", wasm]);
+        run(bindgen, ["--target", "web", "--out-dir", output, "--out-name", "game", "--no-typescript", wasm], { env });
 
         const template = readFileSync(join(root, "index.html"), "utf8");
         const trunkEntry = /<link\b[^>]*\bdata-trunk\b[^>]*\brel="rust"[^>]*>/;
