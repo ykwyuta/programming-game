@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-    existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+    cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
     realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -126,7 +126,10 @@ function build() {
         const template = readFileSync(join(root, "index.html"), "utf8");
         const trunkEntry = /<link\b[^>]*\bdata-trunk\b[^>]*\brel="rust"[^>]*>/;
         if (!trunkEntry.test(template)) throw new Error("The Rust entry is missing from index.html.");
-        writeFileSync(join(staging, "index.html"), template.replace(trunkEntry, `<script type="module">
+        const trunkIcons = /[ \t]*<link\b[^>]*\bdata-trunk\b[^>]*\brel="copy-dir"[^>]*>\r?\n/;
+        if (!trunkIcons.test(template)) throw new Error("The icon entry is missing from index.html.");
+        cpSync(join(root, "assets", "icons"), join(staging, "icons"), { recursive: true });
+        writeFileSync(join(staging, "index.html"), template.replace(trunkIcons, "").replace(trunkEntry, `<script type="module">
         import("./${appDirectory}/game.js")
             .then(({ default: init }) => init())
             .catch((error) => {

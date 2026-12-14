@@ -55,10 +55,14 @@ fn setup_japanese_font(ctx: &egui::Context) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/icon-192.png"))
+            .expect("Failed to decode the app icon");
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
-            .with_title("じょうほうワールド大冒険！"),
+            .with_title("じょうほうワールド大冒険！")
+            .with_icon(icon),
         ..Default::default()
     };
     eframe::run_native(
