@@ -490,7 +490,7 @@ pub(super) fn map_shortcuts(
         (
             MapDestination::Workshop,
             "ゲームを つくる",
-            "宝さがし・しわけマシン",
+            "宝さがし・しわけゲーム",
             workshop,
         ),
         (
