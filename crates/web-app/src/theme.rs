@@ -1,5 +1,12 @@
+use crate::audio::{VoiceCue, VoicePlayer};
 use curriculum::Domain;
 use eframe::egui;
+
+pub const INK: egui::Color32 = egui::Color32::from_rgb(24, 48, 55);
+pub const MUTED: egui::Color32 = egui::Color32::from_rgb(79, 101, 101);
+const PAPER: egui::Color32 = egui::Color32::from_rgb(247, 246, 238);
+const CARD: egui::Color32 = egui::Color32::from_rgb(255, 254, 248);
+const BORDER: egui::Color32 = egui::Color32::from_rgb(219, 224, 214);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PicoMood {
@@ -10,69 +17,65 @@ pub enum PicoMood {
 
 /// 子ども向け・絵本風の明るいカスタムテーマを適用
 pub fn apply_storybook_theme(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Light);
     let mut visuals = egui::Visuals::light();
-    visuals.panel_fill = egui::Color32::from_rgb(242, 248, 255);
-    visuals.window_fill = egui::Color32::WHITE;
-    visuals.extreme_bg_color = egui::Color32::from_rgb(232, 242, 252);
-    visuals.faint_bg_color = egui::Color32::from_rgb(247, 251, 255);
+    visuals.panel_fill = PAPER;
+    visuals.window_fill = CARD;
+    visuals.extreme_bg_color = egui::Color32::from_rgb(229, 238, 233);
+    visuals.faint_bg_color = egui::Color32::from_rgb(249, 249, 242);
 
-    visuals.widgets.noninteractive.bg_fill = egui::Color32::WHITE;
+    visuals.widgets.noninteractive.bg_fill = CARD;
     visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(10);
-    visuals.widgets.noninteractive.fg_stroke =
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(42, 54, 74));
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, INK);
 
-    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(255, 255, 255);
-    visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(235, 244, 255);
-    visuals.widgets.inactive.bg_stroke =
-        egui::Stroke::new(1.5, egui::Color32::from_rgb(190, 212, 238));
+    visuals.widgets.inactive.bg_fill = CARD;
+    visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(232, 240, 233);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER);
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
 
-    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(224, 240, 255);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(221, 241, 231);
     visuals.widgets.hovered.bg_stroke =
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(76, 151, 255));
+        egui::Stroke::new(1.5, egui::Color32::from_rgb(32, 119, 113));
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
 
-    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(76, 151, 255);
-    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(192, 228, 211);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5, INK);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(10);
+    visuals.selection.bg_fill = egui::Color32::from_rgb(209, 236, 225);
+    visuals.selection.stroke = egui::Stroke::new(1.5, INK);
 
-    ctx.set_visuals(visuals);
-
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.style_of(egui::Theme::Light)).clone();
+    style.visuals = visuals;
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
     style.spacing.button_padding = egui::vec2(14.0, 8.0);
-    style.text_styles.insert(
-        egui::TextStyle::Heading,
-        egui::FontId::proportional(22.0),
-    );
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
     style
         .text_styles
         .insert(egui::TextStyle::Body, egui::FontId::proportional(15.0));
     style
         .text_styles
         .insert(egui::TextStyle::Button, egui::FontId::proportional(15.0));
-    ctx.set_style(style);
+    ctx.set_style_of(egui::Theme::Light, style);
 }
 
 /// 各島のテーマカラー
 pub fn domain_accent(domain: Domain) -> egui::Color32 {
     match domain {
-        Domain::ScratchLesson => egui::Color32::from_rgb(56, 148, 255),
-        Domain::ComputationalThinking => egui::Color32::from_rgb(255, 148, 36),
-        Domain::InfoDesign => egui::Color32::from_rgb(38, 184, 124),
-        Domain::DeviceAndData => egui::Color32::from_rgb(148, 92, 242),
-        Domain::MoralAndSecurity => egui::Color32::from_rgb(242, 92, 128),
+        Domain::ScratchLesson => egui::Color32::from_rgb(35, 100, 159),
+        Domain::ComputationalThinking => egui::Color32::from_rgb(145, 76, 17),
+        Domain::InfoDesign => egui::Color32::from_rgb(22, 110, 79),
+        Domain::DeviceAndData => egui::Color32::from_rgb(103, 70, 157),
+        Domain::MoralAndSecurity => egui::Color32::from_rgb(161, 63, 93),
     }
 }
 
 /// 影付きの白いカードフレーム
 pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(egui::Color32::WHITE)
-        .stroke(egui::Stroke::new(
-            1.5,
-            egui::Color32::from_rgb(214, 228, 245),
-        ))
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0, BORDER))
         .corner_radius(14.0)
         .inner_margin(egui::Margin::same(14))
         .shadow(egui::Shadow {
@@ -83,15 +86,38 @@ pub fn card_frame() -> egui::Frame {
         })
 }
 
-/// 光沢のあるカラーアクションボタン（ホバーで指カーソル＋色変化）
+/// 光沢のあるカラーアクションボタン（低学年でも押しやすい大きめサイズ＋ホバー指カーソル）
 pub fn pill_button(ui: &mut egui::Ui, label: &str, fill: egui::Color32) -> egui::Response {
+    let lightness =
+        f32::from(fill.r()) * 0.2126 + f32::from(fill.g()) * 0.7152 + f32::from(fill.b()) * 0.0722;
+    let text_color = if lightness > 145.0 {
+        INK
+    } else {
+        egui::Color32::WHITE
+    };
     ui.add(
-        egui::Button::new(egui::RichText::new(label).color(egui::Color32::WHITE).strong())
-            .fill(fill)
-            .stroke(egui::Stroke::new(1.5, fill.linear_multiply(0.8)))
-            .corner_radius(18.0),
+        egui::Button::new(
+            egui::RichText::new(label)
+                .color(text_color)
+                .size(16.0)
+                .strong(),
+        )
+        .fill(fill)
+        .wrap()
+        .stroke(egui::Stroke::new(1.5, fill.linear_multiply(0.8)))
+        .corner_radius(20.0)
+        .min_size(egui::vec2(44.0, 44.0)),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn highlight_target(ui: &egui::Ui, response: &egui::Response) {
+    ui.painter().rect_stroke(
+        response.rect.expand(2.0),
+        12.0,
+        egui::Stroke::new(3.0, egui::Color32::from_rgb(242, 171, 40)),
+        egui::StrokeKind::Outside,
+    );
 }
 
 /// クリア時の紙吹雪（コンフェッティ）パーティクルシステム（Pure Rust）
@@ -152,7 +178,10 @@ impl ConfettiSystem {
             let alpha = (p.life / 1.5).clamp(0.0, 1.0);
             let col = p.color.linear_multiply(alpha);
             painter.rect_filled(
-                egui::Rect::from_center_size(egui::pos2(p.x, p.y), egui::vec2(p.size, p.size * 0.65)),
+                egui::Rect::from_center_size(
+                    egui::pos2(p.x, p.y),
+                    egui::vec2(p.size, p.size * 0.65),
+                ),
                 2.0,
                 col,
             );
@@ -164,42 +193,122 @@ impl ConfettiSystem {
     }
 }
 
-/// Pure Rust ベクター描画による「つたえる島」エンブレムアイコン（画像生成不要）
-pub fn draw_design_island_icon(ui: &mut egui::Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    let c = rect.center();
-    let r = size * 0.46;
-
-    // バッジ外枠
-    p.circle_filled(c, r, egui::Color32::from_rgb(38, 184, 124));
-    p.circle_stroke(c, r, egui::Stroke::new(2.5, egui::Color32::WHITE));
-    // 上部ハイライト
+/// Pure Rust ベクター描画による「ピコ」アイコン（迷路グリッドやガイドで共通利用）
+pub fn draw_pico_avatar(p: &egui::Painter, c: egui::Pos2, scale: f32, mood: PicoMood) {
+    // アンテナ
+    p.line_segment(
+        [
+            egui::pos2(c.x, c.y - 20.0 * scale),
+            egui::pos2(c.x, c.y - 29.0 * scale),
+        ],
+        egui::Stroke::new(2.5 * scale, egui::Color32::from_rgb(76, 151, 255)),
+    );
     p.circle_filled(
-        egui::pos2(c.x, c.y - r * 0.35),
-        r * 0.55,
-        egui::Color32::from_white_alpha(35),
+        egui::pos2(c.x, c.y - 30.0 * scale),
+        4.0 * scale,
+        egui::Color32::from_rgb(255, 160, 40),
     );
 
-    // 棒グラフ3本
-    let base_y = c.y + r * 0.45;
-    let bar_w = r * 0.28;
-    let bars = [
-        (-r * 0.48, r * 0.45, egui::Color32::from_rgb(255, 224, 92)),
-        (-r * 0.14, r * 0.78, egui::Color32::from_rgb(255, 130, 92)),
-        (r * 0.20, r * 0.60, egui::Color32::from_rgb(120, 220, 255)),
-    ];
-    for (dx, h, col) in bars {
-        let br = egui::Rect::from_min_max(
-            egui::pos2(c.x + dx, base_y - h),
-            egui::pos2(c.x + dx + bar_w, base_y),
-        );
-        p.rect_filled(br, 3.0, col);
+    // 頭（白＋水色縁）
+    let head = egui::Rect::from_center_size(c, egui::vec2(46.0 * scale, 38.0 * scale));
+    p.rect_filled(head, 14.0 * scale, egui::Color32::WHITE);
+    p.rect_stroke(
+        head,
+        14.0 * scale,
+        egui::Stroke::new(2.5 * scale, egui::Color32::from_rgb(76, 151, 255)),
+        egui::StrokeKind::Inside,
+    );
+
+    // 顔ディスプレイ（濃紺）
+    let screen = egui::Rect::from_center_size(
+        egui::pos2(c.x, c.y + 1.0 * scale),
+        egui::vec2(34.0 * scale, 24.0 * scale),
+    );
+    p.rect_filled(screen, 8.0 * scale, egui::Color32::from_rgb(28, 42, 68));
+
+    let eye_col = egui::Color32::from_rgb(100, 235, 255);
+    match mood {
+        PicoMood::Normal => {
+            p.circle_filled(
+                egui::pos2(c.x - 7.5 * scale, c.y - 1.0 * scale),
+                3.2 * scale,
+                eye_col,
+            );
+            p.circle_filled(
+                egui::pos2(c.x + 7.5 * scale, c.y - 1.0 * scale),
+                3.2 * scale,
+                eye_col,
+            );
+            p.line_segment(
+                [
+                    egui::pos2(c.x - 4.0 * scale, c.y + 6.0 * scale),
+                    egui::pos2(c.x + 4.0 * scale, c.y + 6.0 * scale),
+                ],
+                egui::Stroke::new(2.0 * scale, eye_col),
+            );
+        }
+        PicoMood::Happy => {
+            for sx in [-7.5_f32, 7.5_f32] {
+                p.line_segment(
+                    [
+                        egui::pos2(c.x + (sx - 3.5) * scale, c.y),
+                        egui::pos2(c.x + sx * scale, c.y - 3.5 * scale),
+                    ],
+                    egui::Stroke::new(2.2 * scale, eye_col),
+                );
+                p.line_segment(
+                    [
+                        egui::pos2(c.x + sx * scale, c.y - 3.5 * scale),
+                        egui::pos2(c.x + (sx + 3.5) * scale, c.y),
+                    ],
+                    egui::Stroke::new(2.2 * scale, eye_col),
+                );
+            }
+            p.circle_filled(
+                egui::pos2(c.x - 11.0 * scale, c.y + 4.0 * scale),
+                2.5 * scale,
+                egui::Color32::from_rgb(255, 130, 160),
+            );
+            p.circle_filled(
+                egui::pos2(c.x + 11.0 * scale, c.y + 4.0 * scale),
+                2.5 * scale,
+                egui::Color32::from_rgb(255, 130, 160),
+            );
+            p.circle_filled(
+                egui::pos2(c.x, c.y + 6.0 * scale),
+                3.0 * scale,
+                egui::Color32::from_rgb(255, 220, 90),
+            );
+        }
+        PicoMood::Surprised => {
+            p.circle_stroke(
+                egui::pos2(c.x - 7.5 * scale, c.y - 1.0 * scale),
+                4.0 * scale,
+                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(255, 210, 80)),
+            );
+            p.circle_stroke(
+                egui::pos2(c.x + 7.5 * scale, c.y - 1.0 * scale),
+                4.0 * scale,
+                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(255, 210, 80)),
+            );
+            p.circle_filled(
+                egui::pos2(c.x, c.y + 6.5 * scale),
+                3.0 * scale,
+                egui::Color32::from_rgb(255, 120, 120),
+            );
+        }
     }
 }
 
 /// Pure Rust ベクター描画による「ピコ」と表情差分（通常・うれしい・びっくり）＋ふきだし
-pub fn draw_pico_guide(ui: &mut egui::Ui, mood: PicoMood, message: &str) {
+pub fn draw_pico_guide(
+    ui: &mut egui::Ui,
+    mood: PicoMood,
+    message: &str,
+    voice: &mut VoicePlayer,
+    cue: VoiceCue,
+) {
+    voice.guide(cue);
     let t = ui.ctx().input(|i| i.time) as f32;
     let bob = (t * 3.0).sin() * 2.5;
 
@@ -208,113 +317,47 @@ pub fn draw_pico_guide(ui: &mut egui::Ui, mood: PicoMood, message: &str) {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
             let p = ui.painter_at(rect);
             let c = egui::pos2(rect.center().x, rect.center().y + bob);
-
-            // アンテナ
-            p.line_segment(
-                [egui::pos2(c.x, c.y - 20.0), egui::pos2(c.x, c.y - 29.0)],
-                egui::Stroke::new(2.5, egui::Color32::from_rgb(76, 151, 255)),
-            );
-            p.circle_filled(
-                egui::pos2(c.x, c.y - 30.0),
-                4.0,
-                egui::Color32::from_rgb(255, 160, 40),
-            );
-
-            // 頭（白＋水色縁）
-            let head = egui::Rect::from_center_size(c, egui::vec2(46.0, 38.0));
-            p.rect_filled(head, 14.0, egui::Color32::WHITE);
-            p.rect_stroke(
-                head,
-                14.0,
-                egui::Stroke::new(2.5, egui::Color32::from_rgb(76, 151, 255)),
-                egui::StrokeKind::Inside,
-            );
-
-            // 顔ディスプレイ（濃紺）
-            let screen = egui::Rect::from_center_size(
-                egui::pos2(c.x, c.y + 1.0),
-                egui::vec2(34.0, 24.0),
-            );
-            p.rect_filled(screen, 8.0, egui::Color32::from_rgb(28, 42, 68));
-
-            let eye_col = egui::Color32::from_rgb(100, 235, 255);
-            match mood {
-                PicoMood::Normal => {
-                    p.circle_filled(egui::pos2(c.x - 7.5, c.y - 1.0), 3.2, eye_col);
-                    p.circle_filled(egui::pos2(c.x + 7.5, c.y - 1.0), 3.2, eye_col);
-                    p.line_segment(
-                        [egui::pos2(c.x - 4.0, c.y + 6.0), egui::pos2(c.x + 4.0, c.y + 6.0)],
-                        egui::Stroke::new(2.0, eye_col),
-                    );
-                }
-                PicoMood::Happy => {
-                    // にっこり目（^ ^）＋ほっぺ＋キラキラ
-                    for sx in [-7.5_f32, 7.5_f32] {
-                        p.line_segment(
-                            [egui::pos2(c.x + sx - 3.5, c.y), egui::pos2(c.x + sx, c.y - 3.5)],
-                            egui::Stroke::new(2.2, eye_col),
-                        );
-                        p.line_segment(
-                            [egui::pos2(c.x + sx, c.y - 3.5), egui::pos2(c.x + sx + 3.5, c.y)],
-                            egui::Stroke::new(2.2, eye_col),
-                        );
-                    }
-                    p.circle_filled(
-                        egui::pos2(c.x - 11.0, c.y + 4.0),
-                        2.5,
-                        egui::Color32::from_rgb(255, 130, 160),
-                    );
-                    p.circle_filled(
-                        egui::pos2(c.x + 11.0, c.y + 4.0),
-                        2.5,
-                        egui::Color32::from_rgb(255, 130, 160),
-                    );
-                    p.circle_filled(egui::pos2(c.x, c.y + 6.0), 3.0, egui::Color32::from_rgb(255, 220, 90));
-                    // キラキラ
-                    p.text(
-                        egui::pos2(c.x + 24.0, c.y - 20.0),
-                        egui::Align2::CENTER_CENTER,
-                        "✨",
-                        egui::FontId::proportional(14.0),
-                        egui::Color32::from_rgb(255, 190, 30),
-                    );
-                }
-                PicoMood::Surprised => {
-                    p.circle_stroke(
-                        egui::pos2(c.x - 7.5, c.y - 1.0),
-                        4.0,
-                        egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 210, 80)),
-                    );
-                    p.circle_stroke(
-                        egui::pos2(c.x + 7.5, c.y - 1.0),
-                        4.0,
-                        egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 210, 80)),
-                    );
-                    p.circle_filled(
-                        egui::pos2(c.x, c.y + 6.5),
-                        3.0,
-                        egui::Color32::from_rgb(255, 120, 120),
-                    );
-                    p.text(
-                        egui::pos2(c.x + 24.0, c.y - 20.0),
-                        egui::Align2::CENTER_CENTER,
-                        "!",
-                        egui::FontId::proportional(18.0),
-                        egui::Color32::from_rgb(240, 70, 70),
-                    );
-                }
-            }
+            draw_pico_avatar(&p, c, 1.0, mood);
 
             ui.add_space(6.0);
             ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new("ピコ")
-                        .strong()
-                        .size(13.0)
-                        .color(egui::Color32::from_rgb(56, 148, 255)),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("ピコ")
+                            .strong()
+                            .size(13.0)
+                            .color(egui::Color32::from_rgb(56, 148, 255)),
+                    );
+                    voice_button(ui, voice, cue, "▶ きく");
+                });
                 ui.label(egui::RichText::new(message).size(16.0).strong());
             });
         });
     });
+}
+
+pub fn voice_button(ui: &mut egui::Ui, voice: &mut VoicePlayer, cue: VoiceCue, label: &str) {
+    if ui
+        .add_enabled(
+            voice.enabled,
+            egui::Button::new(label).min_size(egui::vec2(44.0, 44.0)),
+        )
+        .clicked()
+    {
+        voice.play(cue);
+    }
+}
+
+pub fn spoken_choice(
+    ui: &mut egui::Ui,
+    voice: &mut VoicePlayer,
+    cue: VoiceCue,
+    label: &str,
+    color: egui::Color32,
+) -> bool {
+    ui.horizontal(|ui| {
+        voice_button(ui, voice, cue, "▶ きく");
+        pill_button(ui, label, color).clicked()
+    })
+    .inner
 }

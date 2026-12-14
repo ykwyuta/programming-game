@@ -1,3 +1,4 @@
+use curriculum::scratch_missions::{INPUT, LOG, SCORE};
 use eframe::egui;
 use scratch_ast::{Expr, Stmt, StmtKind, Value};
 
@@ -81,7 +82,18 @@ pub fn block_label(kind: &StmtKind, hiragana: bool) -> String {
         StmtKind::Repeat {
             times: Expr::Literal(Value::Number(n)),
             ..
-        } => format!("{n:.0} かい くりかえす (10ぽうごかす)"),
+        } => format!("{n:.0} かい くりかえす"),
+        StmtKind::IfElse { .. } => "もし 入力 > 0".to_owned(),
+        StmtKind::ChangeVariableBy {
+            delta: Expr::Literal(Value::Number(value)),
+            ..
+        } => {
+            format!("スコアを {value:.0} かえる")
+        }
+        StmtKind::Say {
+            message: Expr::Variable(_),
+        } => "スコアを いう".to_owned(),
+        StmtKind::AddToList { .. } => "スコアを きろくする".to_owned(),
         StmtKind::PenDown => "ペンをおろす".to_string(),
         StmtKind::PenUp => "ペンをあげる".to_string(),
         StmtKind::CreateCloneOfSelf => "じぶんの クローンをつくる".to_string(),
@@ -98,6 +110,8 @@ pub enum DragPayload {
 pub struct BlockEditorState {
     pub dragging: Option<DragPayload>,
     pub next_block_id: usize,
+    body_target: Option<(String, bool)>,
+    palette_group: usize,
 }
 
 impl Default for BlockEditorState {
@@ -105,19 +119,44 @@ impl Default for BlockEditorState {
         Self {
             dragging: None,
             next_block_id: 1,
+            body_target: None,
+            palette_group: 0,
         }
     }
 }
 
 impl BlockEditorState {
-    pub fn make_stmt(&mut self, kind: StmtKind) -> Stmt {
+    pub fn for_draft(blocks: &[Stmt]) -> Self {
+        fn largest_id(blocks: &[Stmt]) -> usize {
+            blocks.iter().map(|stmt| {
+                let own = stmt.id.strip_prefix("blk_").and_then(|id| id.parse().ok()).unwrap_or(0);
+                let child = match &stmt.kind {
+                    StmtKind::Repeat { body, .. }
+                    | StmtKind::Forever { body }
+                    | StmtKind::If { body, .. }
+                    | StmtKind::RepeatUntil { body, .. } => largest_id(body),
+                    StmtKind::IfElse { then_body, else_body, .. } => largest_id(then_body).max(largest_id(else_body)),
+                    _ => 0,
+                };
+                own.max(child)
+            }).max().unwrap_or(0)
+        }
+        Self { next_block_id: largest_id(blocks).saturating_add(1).max(1), ..Self::default() }
+    }
+
+    pub fn make_stmt(&mut self, mut kind: StmtKind) -> Stmt {
+        if let StmtKind::Repeat { body, .. } = &mut kind {
+            for child in body {
+                *child = self.make_stmt(child.kind.clone());
+            }
+        }
         let id = format!("blk_{}", self.next_block_id);
         self.next_block_id += 1;
         Stmt::new(id, kind)
     }
 
-    pub fn palette_templates(&mut self) -> Vec<(&'static str, StmtKind)> {
-        vec![
+    pub fn palette_templates(&self, level: u8) -> Vec<(&'static str, StmtKind)> {
+        let mut templates = vec![
             ("10 ぽ うごかす", StmtKind::MoveSteps(Expr::num(10.0))),
             ("みぎに 90 ど まわす", StmtKind::TurnRight(Expr::num(90.0))),
             ("ひだりに 90 ど まわす", StmtKind::TurnLeft(Expr::num(90.0))),
@@ -143,12 +182,77 @@ impl BlockEditorState {
                 "4 かい くりかえす",
                 StmtKind::Repeat {
                     times: Expr::num(4.0),
-                    body: vec![Stmt::new("inner_move", StmtKind::MoveSteps(Expr::num(10.0)))],
+                    body: if level == 1 {
+                        vec![Stmt::new(
+                            "inner_move",
+                            StmtKind::MoveSteps(Expr::num(10.0)),
+                        )]
+                    } else {
+                        Vec::new()
+                    },
                 },
             ),
             ("ペンをおろす", StmtKind::PenDown),
             ("じぶんの クローンをつくる", StmtKind::CreateCloneOfSelf),
-        ]
+        ];
+        if level >= 2 {
+            templates.extend([
+                ("ペンをあげる", StmtKind::PenUp),
+                (
+                    "スコアを かえる",
+                    StmtKind::ChangeVariableBy {
+                        name: SCORE.to_owned(),
+                        delta: Expr::num(1.0),
+                    },
+                ),
+                (
+                    "スコアを いう",
+                    StmtKind::Say {
+                        message: Expr::Variable(SCORE.to_owned()),
+                    },
+                ),
+            ]);
+        }
+        if level >= 3 {
+            templates.extend([
+                (
+                    "もし 入力 > 0",
+                    StmtKind::IfElse {
+                        condition: Expr::Gt(
+                            Box::new(Expr::Variable(INPUT.to_owned())),
+                            Box::new(Expr::num(0.0)),
+                        ),
+                        then_body: Vec::new(),
+                        else_body: Vec::new(),
+                    },
+                ),
+                (
+                    "スコアを きろくする",
+                    StmtKind::AddToList {
+                        list: LOG.to_owned(),
+                        item: Expr::Variable(SCORE.to_owned()),
+                    },
+                ),
+            ]);
+        }
+        if level >= 2 {
+            templates.retain(|(_, kind)| {
+                let group = match kind {
+                    StmtKind::PenDown
+                    | StmtKind::PenUp
+                    | StmtKind::Repeat { .. }
+                    | StmtKind::IfElse { .. } => 1,
+                    StmtKind::ChangeVariableBy { .. }
+                    | StmtKind::AddToList { .. }
+                    | StmtKind::Say {
+                        message: Expr::Variable(_),
+                    } => 2,
+                    _ => 0,
+                };
+                self.palette_group == group
+            });
+        }
+        templates
     }
 
     /// 左パネル：パレット描画（クリックでもドラッグでも追加可能）
@@ -157,12 +261,34 @@ impl BlockEditorState {
         ui: &mut egui::Ui,
         blocks: &mut Vec<Stmt>,
         hiragana: bool,
+        level: u8,
+        allow_drag: bool,
     ) {
-        ui.heading(if hiragana { "ブロック" } else { "ブロックパレット" });
-        ui.label("ドラッグ または クリックで つなげよう！");
+        ui.heading(if hiragana {
+            "ブロック"
+        } else {
+            "ブロックパレット"
+        });
+        if self.body_target.is_some() {
+            ui.strong("えらんだ 中に クリックで いれる");
+        } else if allow_drag {
+            ui.label("ドラッグ または クリックで つなげよう！");
+        } else {
+            ui.label("クリックで プログラムに つなげよう！");
+        }
+        if level >= 2 {
+            ui.horizontal_wrapped(|ui| {
+                for (index, title) in ["うごき・みため", "ペン・制御", "データ"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ui.selectable_value(&mut self.palette_group, index, title);
+                }
+            });
+        }
         ui.separator();
 
-        let templates = self.palette_templates();
+        let templates = self.palette_templates(level);
         for (_label, kind) in templates {
             let color = block_color(&kind);
             let text = block_label(&kind, hiragana);
@@ -176,11 +302,22 @@ impl BlockEditorState {
             .min_size(egui::vec2(ui.available_width(), 32.0));
 
             let resp = ui.add(btn);
-            let drag_resp = resp.interact(egui::Sense::click_and_drag());
+            let drag_resp = if allow_drag {
+                resp.interact(egui::Sense::click_and_drag())
+            } else {
+                resp
+            };
             if drag_resp.drag_started() {
                 self.dragging = Some(DragPayload::FromPalette(kind.clone()));
             } else if drag_resp.clicked() {
                 let stmt = self.make_stmt(kind);
+                if let Some((id, otherwise)) = &self.body_target {
+                    if let Some(body) = find_body(blocks, id, *otherwise) {
+                        body.push(stmt);
+                        continue;
+                    }
+                    self.body_target = None;
+                }
                 blocks.push(stmt);
             }
             ui.add_space(4.0);
@@ -195,7 +332,7 @@ impl BlockEditorState {
         active_block_id: Option<&str>,
         hiragana: bool,
     ) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading(if hiragana {
                 "プログラム"
             } else {
@@ -203,6 +340,10 @@ impl BlockEditorState {
             });
             if ui.button("ぜんぶけす").clicked() {
                 blocks.clear();
+                self.body_target = None;
+            }
+            if self.body_target.is_some() && ui.button("そとに つなぐ").clicked() {
+                self.body_target = None;
             }
         });
         ui.separator();
@@ -260,7 +401,7 @@ impl BlockEditorState {
                     color: egui::Color32::from_black_alpha(30),
                 })
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         // ドラッグハンドル
                         let handle = ui.add(
                             egui::Label::new(
@@ -292,8 +433,10 @@ impl BlockEditorState {
                 egui::vec2(26.0, 5.0),
             );
             ui.painter().rect_filled(notch, 2.0, color);
-
-            slot_rects.push(r);
+            let children = ui.indent(egui::Id::new((&stmt.id, "children")), |ui| {
+                show_children(ui, stmt, &mut self.body_target, active_block_id, hiragana);
+            });
+            slot_rects.push(r.union(children.response.rect));
             ui.add_space(4.0);
         }
 
@@ -423,15 +566,126 @@ impl BlockEditorState {
     }
 }
 
+fn find_body<'a>(blocks: &'a mut [Stmt], id: &str, otherwise: bool) -> Option<&'a mut Vec<Stmt>> {
+    for statement in blocks {
+        let matches = statement.id == id;
+        match &mut statement.kind {
+            StmtKind::Repeat { body, .. } => {
+                if matches {
+                    return Some(body);
+                }
+                if let Some(found) = find_body(body, id, otherwise) {
+                    return Some(found);
+                }
+            }
+            StmtKind::IfElse {
+                then_body,
+                else_body,
+                ..
+            } => {
+                if matches {
+                    return Some(if otherwise { else_body } else { then_body });
+                }
+                if let Some(found) = find_body(then_body, id, otherwise) {
+                    return Some(found);
+                }
+                if let Some(found) = find_body(else_body, id, otherwise) {
+                    return Some(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn show_children(
+    ui: &mut egui::Ui,
+    statement: &mut Stmt,
+    target: &mut Option<(String, bool)>,
+    active: Option<&str>,
+    hiragana: bool,
+) {
+    let branches: Vec<_> = match &mut statement.kind {
+        StmtKind::Repeat { body, .. } => vec![("くりかえしの 中", false, body)],
+        StmtKind::IfElse {
+            then_body,
+            else_body,
+            ..
+        } => {
+            vec![
+                ("もし・正の とき", false, then_body),
+                ("そうで なければ", true, else_body),
+            ]
+        }
+        _ => return,
+    };
+    for (label, otherwise, body) in branches {
+        let selected = target
+            .as_ref()
+            .is_some_and(|(id, branch)| id == &statement.id && *branch == otherwise);
+        if ui
+            .selectable_label(selected, format!("＋ {label}"))
+            .on_hover_text("ここを えらんで ブロックを クリック")
+            .clicked()
+        {
+            *target = if selected {
+                None
+            } else {
+                Some((statement.id.clone(), otherwise))
+            };
+        }
+        let mut edit = None;
+        for (index, child) in body.iter_mut().enumerate() {
+            ui.push_id(&child.id, |ui| {
+                let frame = egui::Frame::new()
+                    .fill(block_color(&child.kind))
+                    .stroke(if active == Some(child.id.as_str()) {
+                        egui::Stroke::new(2.0, egui::Color32::YELLOW)
+                    } else {
+                        egui::Stroke::NONE
+                    })
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::same(5));
+                frame.show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        render_inline_stmt(ui, &mut child.kind, hiragana);
+                        if index > 0 && ui.small_button("↑").clicked() {
+                            edit = Some((index, true));
+                        }
+                        if ui.add(egui::Button::new("×").min_size(egui::vec2(44.0, 44.0))).clicked() {
+                            edit = Some((index, false));
+                        }
+                    });
+                });
+            });
+            ui.indent(egui::Id::new((&child.id, "nested")), |ui| {
+                show_children(ui, child, target, active, hiragana)
+            });
+        }
+        if let Some((index, earlier)) = edit {
+            if earlier {
+                body.swap(index, index - 1);
+            } else {
+                body.remove(index);
+            }
+        }
+    }
+}
+
 fn render_inline_stmt(ui: &mut egui::Ui, kind: &mut StmtKind, hiragana: bool) {
     let white = egui::Color32::WHITE;
     match kind {
         StmtKind::MoveSteps(Expr::Literal(Value::Number(n))) => {
             ui.add(egui::DragValue::new(n).speed(1.0).range(-200.0..=200.0));
             ui.label(
-                egui::RichText::new(if hiragana { "ぽ うごかす" } else { "歩 動かす" })
-                    .color(white)
-                    .strong(),
+                egui::RichText::new(if hiragana {
+                    "ぽ うごかす"
+                } else {
+                    "歩 動かす"
+                })
+                .color(white)
+                .strong(),
             );
         }
         StmtKind::TurnRight(Expr::Literal(Value::Number(n))) => {
@@ -442,9 +696,13 @@ fn render_inline_stmt(ui: &mut egui::Ui, kind: &mut StmtKind, hiragana: bool) {
             );
             ui.add(egui::DragValue::new(n).speed(5.0).range(-360.0..=360.0));
             ui.label(
-                egui::RichText::new(if hiragana { "ど まわす" } else { "度 回す" })
-                    .color(white)
-                    .strong(),
+                egui::RichText::new(if hiragana {
+                    "ど まわす"
+                } else {
+                    "度 回す"
+                })
+                .color(white)
+                .strong(),
             );
         }
         StmtKind::TurnLeft(Expr::Literal(Value::Number(n))) => {
@@ -455,9 +713,13 @@ fn render_inline_stmt(ui: &mut egui::Ui, kind: &mut StmtKind, hiragana: bool) {
             );
             ui.add(egui::DragValue::new(n).speed(5.0).range(-360.0..=360.0));
             ui.label(
-                egui::RichText::new(if hiragana { "ど まわす" } else { "度 回す" })
-                    .color(white)
-                    .strong(),
+                egui::RichText::new(if hiragana {
+                    "ど まわす"
+                } else {
+                    "度 回す"
+                })
+                .color(white)
+                .strong(),
             );
         }
         StmtKind::GoToXY {
@@ -475,11 +737,15 @@ fn render_inline_stmt(ui: &mut egui::Ui, kind: &mut StmtKind, hiragana: bool) {
             ..
         } => {
             ui.add(egui::DragValue::new(n).speed(1.0).range(1.0..=50.0));
-            ui.label(
-                egui::RichText::new("かい くりかえす (10ぽうごかす)")
-                    .color(white)
-                    .strong(),
-            );
+            ui.label(egui::RichText::new("かい くりかえす").color(white).strong());
+        }
+        StmtKind::ChangeVariableBy {
+            delta: Expr::Literal(Value::Number(delta)),
+            ..
+        } => {
+            ui.label(egui::RichText::new("スコアを").color(white));
+            ui.add(egui::DragValue::new(delta).range(-20.0..=20.0));
+            ui.label(egui::RichText::new("かえる").color(white));
         }
         other => {
             ui.label(
