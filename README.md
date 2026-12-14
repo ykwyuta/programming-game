@@ -82,7 +82,7 @@ cargo check --target wasm32-unknown-unknown -p web-app
 
 ### Cloudflare Workers に静的サイトとして公開
 
-手元でビルドする場合は Node.js 22.19 以上と `rustup` が必要です。Cloudflare のビルド環境では `.node-version` の Node.js を使い、ビルドスクリプトが Rust 1.92.0 を用意します。`wasm-bindgen` CLI は `Cargo.lock` のバージョンに合わせます。
+手元でビルドする場合は Node.js 22.19 以上を使います。Windows では `rustup` を先にインストールしてください。Cloudflare のビルド環境では `.node-version` の Node.js を使い、`npm run build` が `rustup` と Rust 1.92.0 を用意します。`wasm-bindgen` CLI は `Cargo.lock` のバージョンに合わせます。
 
 手元から公開する場合は、リポジトリのルートで実行します。
 
@@ -102,7 +102,7 @@ Cloudflare 上で毎回 Rust からビルドする場合は、Workers Builds で
 | Worker 名 | `programming-game` |
 | Production branch | `master` |
 | Root directory | リポジトリのルート |
-| Build command | `npm run build:cloudflare` |
+| Build command | `npm run build` |
 | Deploy command | `npm run deploy` |
 
 Cloudflare 配信用の VOICEVOX 案内は、ビルド時に個別の MP3 に分けて同じサイトから再生時に取得します。ビルドはすべての公開ファイルが Cloudflare の 1 ファイルあたり 25 MiB の上限に収まることを確認します。ネイティブ版と `trunk serve` は埋め込み音声を使います。[Workers Builds の設定](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) · [Cloudflare のファイルサイズ上限](https://developers.cloudflare.com/workers/platform/limits/)
