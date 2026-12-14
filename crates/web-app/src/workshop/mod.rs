@@ -143,7 +143,7 @@ impl Workshop {
                 Page::Treasure
             }
             Sorting => {
-                self.sorting.open_next();
+                self.sorting.open_practice();
                 Page::Sorting
             }
             Marble => {
@@ -189,7 +189,7 @@ impl Workshop {
         let view = match self.page {
             Page::Lobby => None,
             Page::Treasure => Some((self.treasure.mode(), self.treasure.course_id())),
-            Page::Sorting => Some((Mode::Sample, self.sorting.problem())),
+            Page::Sorting => Some((Mode::Sample, self.sorting.view_id())),
             Page::Marble => Some((Mode::Sample, self.marble.course_id())),
         };
         egui::CentralPanel::default()
@@ -221,7 +221,7 @@ impl Workshop {
                                         Page::Lobby => {
                                             if let Some(page) = lobby(ui, art, voice) {
                                                 if page == Page::Sorting {
-                                                    self.sorting.open_next();
+                                                    self.sorting.open();
                                                 }
                                                 self.page = page;
                                                 ui.ctx().request_repaint();
@@ -271,8 +271,8 @@ fn lobby(ui: &mut Ui, art: &WorkshopArt, voice: &mut VoicePlayer) -> Option<Page
                 TREASURE,
             ),
             Page::Sorting => (
-                "しわけマシンを つくろう",
-                "「もし あかなら 1の ふね」と ルールを きめると、マシンが はこを はこぶよ。",
+                "しわけゲームを つくろう",
+                "ひみつの ルールを きめて、じぶんの もんだいを つくろう。だれかに あててもらえるよ。",
                 &art.wharf,
                 HARBOR,
             ),
