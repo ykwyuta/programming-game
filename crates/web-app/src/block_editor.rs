@@ -1,4 +1,5 @@
 use curriculum::scratch_missions::{INPUT, LOG, SCORE};
+use crate::theme::{INK, MUTED, number_badge, section_title};
 use eframe::egui;
 use scratch_ast::{Expr, Stmt, StmtKind, Value};
 
@@ -264,17 +265,13 @@ impl BlockEditorState {
         level: u8,
         allow_drag: bool,
     ) {
-        ui.heading(if hiragana {
-            "ブロック"
-        } else {
-            "ブロックパレット"
-        });
+        section_title(ui, 1, if hiragana { "ブロックを えらぶ" } else { "ブロックを選ぶ" });
         if self.body_target.is_some() {
             ui.strong("えらんだ 中に クリックで いれる");
         } else if allow_drag {
-            ui.label("ドラッグ または クリックで つなげよう！");
+            ui.colored_label(MUTED, "おすか、ドラッグで つなげる");
         } else {
-            ui.label("クリックで プログラムに つなげよう！");
+            ui.colored_label(MUTED, "おすと プログラムに つながる");
         }
         if level >= 2 {
             ui.horizontal_wrapped(|ui| {
@@ -324,6 +321,17 @@ impl BlockEditorState {
         }
     }
 
+    /// プログラム全体への操作。「ひとつ もどす」と同じ行に並べて使う
+    pub fn workspace_actions(&mut self, ui: &mut egui::Ui, blocks: &mut Vec<Stmt>) {
+        if !blocks.is_empty() && ui.button("ぜんぶ けす").clicked() {
+            blocks.clear();
+            self.body_target = None;
+        }
+        if self.body_target.is_some() && ui.button("そとに つなぐ").clicked() {
+            self.body_target = None;
+        }
+    }
+
     /// 中央パネル：ワークスペース描画（ドロップ挿入・ドラッグ並び替え・インライン数値編集・ゴミ箱削除）
     pub fn show_workspace(
         &mut self,
@@ -332,22 +340,6 @@ impl BlockEditorState {
         active_block_id: Option<&str>,
         hiragana: bool,
     ) {
-        ui.horizontal_wrapped(|ui| {
-            ui.heading(if hiragana {
-                "プログラム"
-            } else {
-                "プログラム組み立て"
-            });
-            if ui.button("ぜんぶけす").clicked() {
-                blocks.clear();
-                self.body_target = None;
-            }
-            if self.body_target.is_some() && ui.button("そとに つなぐ").clicked() {
-                self.body_target = None;
-            }
-        });
-        ui.separator();
-
         // ハットブロック
         egui::Frame::new()
             .fill(egui::Color32::from_rgb(255, 191, 0))
@@ -359,13 +351,16 @@ impl BlockEditorState {
             })
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.label(
                     egui::RichText::new("🚩 みどりのはた が おされたとき")
-                        .color(egui::Color32::WHITE)
+                        .color(INK)
                         .strong(),
                 );
             });
-        ui.add_space(4.0);
+        if blocks.is_empty() {
+            ui.colored_label(MUTED, "ここに ブロックが たてに ならぶよ。うえから じゅんばんに うごく！");
+        }
 
         let pointer_pos = ui.ctx().pointer_interact_pos();
         let pointer_released = ui.ctx().input(|i| i.pointer.any_released());
@@ -393,15 +388,11 @@ impl BlockEditorState {
                 .fill(color)
                 .stroke(stroke)
                 .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(12, 8))
-                .shadow(egui::Shadow {
-                    offset: [0, 2],
-                    blur: 4,
-                    spread: 0,
-                    color: egui::Color32::from_black_alpha(30),
-                })
+                .inner_margin(egui::Margin::symmetric(10, 3))
                 .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        number_badge(ui, idx + 1, egui::Color32::from_black_alpha(90));
                         // ドラッグハンドル
                         let handle = ui.add(
                             egui::Label::new(
@@ -416,12 +407,18 @@ impl BlockEditorState {
                         }
 
                         // ブロック内容とインライン数値編集
-                        render_inline_stmt(ui, &mut stmt.kind, hiragana);
-
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").clicked() {
+                            if ui
+                                .add(egui::Button::new("×").min_size(egui::vec2(38.0, 38.0)))
+                                .on_hover_text("けす")
+                                .clicked()
+                            {
                                 remove_idx = Some(idx);
                             }
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| render_inline_stmt(ui, &mut stmt.kind, hiragana),
+                            );
                         });
                     });
                 });
@@ -433,42 +430,45 @@ impl BlockEditorState {
                 egui::vec2(26.0, 5.0),
             );
             ui.painter().rect_filled(notch, 2.0, color);
-            let children = ui.indent(egui::Id::new((&stmt.id, "children")), |ui| {
-                show_children(ui, stmt, &mut self.body_target, active_block_id, hiragana);
-            });
-            slot_rects.push(r.union(children.response.rect));
-            ui.add_space(4.0);
+            let mut slot = r;
+            if matches!(
+                stmt.kind,
+                StmtKind::Repeat { .. } | StmtKind::IfElse { .. }
+            ) {
+                let children = ui.indent(egui::Id::new((&stmt.id, "children")), |ui| {
+                    show_children(ui, stmt, &mut self.body_target, active_block_id, hiragana);
+                });
+                slot = slot.union(children.response.rect);
+            }
+            slot_rects.push(slot);
         }
 
-        // ゴミ箱エリア（ドラッグ中のみ強調）
-        ui.add_space(12.0);
-        let trash_color = if self.dragging.is_some() {
-            egui::Color32::from_rgb(230, 80, 80)
+        // ゴミ箱はドラッグ中だけ出す（ふだんは各行の × で消せる）
+        let trash_rect = if self.dragging.is_some() {
+            ui.add_space(8.0);
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgb(200, 60, 60))
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::symmetric(12, 12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        egui::RichText::new("🗑 ここへ おとして けす")
+                            .color(egui::Color32::WHITE)
+                            .strong(),
+                    );
+                })
+                .response
+                .rect
         } else {
-            egui::Color32::from_rgb(220, 220, 225)
+            egui::Rect::NOTHING
         };
-        let trash_resp = egui::Frame::new()
-            .fill(trash_color)
-            .corner_radius(8.0)
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new("🗑 ここへドロップして けす")
-                        .color(if self.dragging.is_some() {
-                            egui::Color32::WHITE
-                        } else {
-                            egui::Color32::DARK_GRAY
-                        })
-                        .strong(),
-                );
-            })
-            .response;
 
         // ドラッグ中のゴースト表示とドロップ位置計算
         if let Some(ref payload) = self.dragging {
             if let Some(pos) = pointer_pos {
                 // ドロップ位置のハイライトライン
-                if workspace_rect.contains(pos) && !trash_resp.rect.contains(pos) {
+                if workspace_rect.contains(pos) && !trash_rect.contains(pos) {
                     let mut target = blocks.len();
                     for (i, r) in slot_rects.iter().enumerate() {
                         if pos.y < r.center().y {
@@ -528,7 +528,7 @@ impl BlockEditorState {
         if pointer_released {
             if let Some(payload) = self.dragging.take() {
                 if let Some(pos) = pointer_pos {
-                    if trash_resp.rect.contains(pos) {
+                    if trash_rect.contains(pos) {
                         if let DragPayload::FromWorkspace(i) = payload {
                             if i < blocks.len() {
                                 blocks.remove(i);

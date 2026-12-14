@@ -1,5 +1,6 @@
 use crate::audio::{VoiceCue, VoicePlayer};
 use crate::theme::{
+    RowAction, program_row, section_title,
     INK, MUTED, PicoMood, card_frame, draw_pico_avatar, draw_pico_guide, pill_button,
 };
 use eframe::egui::{self, Color32, Ui};
@@ -24,6 +25,15 @@ impl Direction {
             Self::Down => "した",
             Self::Left => "ひだり",
             Self::Up => "うえ",
+        }
+    }
+
+    fn arrow(self) -> &'static str {
+        match self {
+            Self::Right => "→",
+            Self::Down => "↓",
+            Self::Left => "←",
+            Self::Up => "↑",
         }
     }
 
@@ -484,11 +494,7 @@ impl ThinkingGame {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let running = self.state == RunState::Running;
-            ui.strong(format!(
-                "めいれい  {} / {} ブロック",
-                self.commands.len(),
-                self.budget
-            ));
+            section_title(ui, 1, "めいれいを えらぶ");
             ui.add_enabled_ui(!running, |ui| {
                 ui.add_enabled_ui(self.commands.len() < self.budget, |ui| {
                     if workshop && self.repeats {
@@ -518,13 +524,9 @@ impl ThinkingGame {
                             ui.add(egui::DragValue::new(&mut self.moves_per_command).range(1..=8));
                         }
                         for direction in Direction::ALL {
-                            let button = egui::Button::new(direction.label());
+                            let label = format!("{} {}", direction.arrow(), direction.label());
                             if ui
-                                .add(if workshop {
-                                    button.min_size(egui::vec2(44.0, 44.0))
-                                } else {
-                                    button
-                                })
+                                .add(egui::Button::new(label).min_size(egui::vec2(44.0, 44.0)))
                                 .clicked()
                                 && self.commands.len() < self.budget
                             {
@@ -550,6 +552,8 @@ impl ThinkingGame {
                         });
                     }
                 });
+                ui.separator();
+                section_title(ui, 2, "うえから じゅんばんに うごく");
                 ui.horizontal_wrapped(|ui| {
                     if !self.commands.is_empty()
                         && pill_button(ui, "▶ じっこう", Color32::from_rgb(37, 116, 83)).clicked()
@@ -558,41 +562,48 @@ impl ThinkingGame {
                         self.state = RunState::Running;
                         ui.ctx().request_repaint();
                     }
-                    if ui.button("ぜんぶ けす").clicked() {
+                    if !self.commands.is_empty() && ui.button("ぜんぶ けす").clicked() {
                         self.commands.clear();
                         self.reset_board(0);
                         self.state = RunState::Ready;
                     }
+                    ui.colored_label(
+                        MUTED,
+                        format!("{} / {} ブロック", self.commands.len(), self.budget),
+                    );
                 });
             });
+            if self.commands.is_empty() {
+                ui.colored_label(MUTED, "めいれいを おすと、ここに たてに ならぶよ。");
+            }
             if running && ui.button("とめる").clicked() {
                 self.state = RunState::Ready;
             }
             let mut edit = None;
             for (index, command) in self.commands.iter().enumerate() {
                 ui.push_id(index, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        let active = self.exec_index == index
-                            && !matches!(self.state, RunState::Ready | RunState::Cleared);
-                        let color = if active {
-                            Color32::from_rgb(155, 70, 5)
-                        } else {
-                            INK
-                        };
-                        ui.colored_label(color, format!("{}. {}", index + 1, command.label()));
-                        if ui
-                            .add_enabled(!running && index > 0, egui::Button::new("↑").small())
-                            .clicked()
-                        {
-                            edit = Some((index, true));
-                        }
-                        if ui
-                            .add_enabled(!running, egui::Button::new("×").small())
-                            .clicked()
-                        {
-                            edit = Some((index, false));
-                        }
-                    });
+                    let active = self.exec_index == index
+                        && !matches!(self.state, RunState::Ready | RunState::Cleared);
+                    let action = program_row(
+                        ui,
+                        index,
+                        Color32::from_rgb(35, 100, 159),
+                        active,
+                        !running,
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(command.label()).strong().color(INK),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
+                    match action {
+                        Some(RowAction::Earlier) => edit = Some((index, true)),
+                        Some(RowAction::Remove) => edit = Some((index, false)),
+                        None => {}
+                    }
                 });
             }
             if let Some((index, earlier)) = edit {
@@ -609,8 +620,8 @@ impl ThinkingGame {
     fn map(&mut self, ui: &mut Ui, markers: Option<TreasureMarkers<'_>>) {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                if self.boards.len() > 1 {
+            if self.boards.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
                     for (index, name) in ["コース A", "コース B"].into_iter().enumerate() {
                         let button = egui::Button::new(name).selected(self.preview == index);
                         if ui
@@ -620,16 +631,16 @@ impl ThinkingGame {
                             self.preview = index;
                         }
                     }
-                }
-                ui.colored_label(
-                    MUTED,
-                    if markers.is_some() {
-                        "S スタート　・ あるいた みち"
-                    } else {
-                        "S スタート　★ ゴール　◆ カギ　▣ とびら"
-                    },
-                );
-            });
+                });
+            }
+            ui.colored_label(
+                MUTED,
+                if markers.is_some() {
+                    "S スタート　・ あるいた みち"
+                } else {
+                    "S スタート　★ ゴール　◆ カギ　▣ とびら"
+                },
+            );
             let board = &self.boards[self.preview];
             let current = self.preview == self.board_index;
             let cell_size = (ui.available_width() / board.size as f32).min(57.0);

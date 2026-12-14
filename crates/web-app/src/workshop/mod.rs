@@ -318,18 +318,13 @@ fn lobby(ui: &mut Ui, art: &WorkshopArt, voice: &mut VoicePlayer) -> Option<Page
 }
 
 fn project_header(ui: &mut Ui, title: &str, art: &TextureHandle, accent: Color32) {
-    card_frame()
-        .inner_margin(egui::Margin::same(9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            cover(
-                ui,
-                art,
-                (ui.available_width() / 7.0).clamp(100.0, 155.0),
-                10.0,
-            );
-            ui.label(RichText::new(title).size(26.0).strong().color(accent));
+    ui.horizontal(|ui| {
+        ui.allocate_ui(egui::vec2(96.0, 52.0), |ui| {
+            ui.set_width(96.0);
+            cover(ui, art, 52.0, 10.0);
         });
+        ui.label(RichText::new(title).size(24.0).strong().color(accent));
+    });
 }
 
 fn play_tabs(ui: &mut Ui, mode: Mode) -> Option<Mode> {

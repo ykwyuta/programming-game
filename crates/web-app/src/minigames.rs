@@ -219,6 +219,7 @@ impl DeviceDataGame {
         ui.add_space(10.0);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_width(640.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(480.0, 260.0), egui::Sense::hover());
             let p = ui.painter_at(rect);
@@ -306,6 +307,7 @@ impl DeviceDataGame {
         ui.add_space(10.0);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_width(680.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(520.0, 270.0), egui::Sense::hover());
             let p = ui.painter_at(rect);
@@ -398,6 +400,7 @@ impl DeviceDataGame {
         ui.add_space(10.0);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_width(680.0);
             if let Some(&(fname, correct_folder)) = self.files_left.first() {
                 ui.label(egui::RichText::new(format!("つぎの ファイル： 【 {fname} 】")).size(20.0).strong());
@@ -462,6 +465,7 @@ impl DeviceDataGame {
         draw_pico_guide(ui, mood, msg, voice, cue);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(storyboard.prompt);
             ui.add_enabled_ui(self.video_preview.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -544,6 +548,7 @@ impl DeviceDataGame {
         ui.add_space(10.0);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let palette = [
                     ("あお", egui::Color32::from_rgb(40, 120, 240)),
@@ -1270,6 +1275,7 @@ impl MoralSecurityGame {
         ui.add_space(10.0);
 
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             let progress = self.episode_idx as f32 / count as f32;
             ui.horizontal_wrapped(|ui| {
                 ui.strong("まもりゲージ：");

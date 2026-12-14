@@ -202,6 +202,7 @@ impl DataLab {
             cue,
         );
         card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(format!("調査メモ  {} / {}", self.phase, self.target()));
             if self.level == 3 {
                 self.sample(ui);

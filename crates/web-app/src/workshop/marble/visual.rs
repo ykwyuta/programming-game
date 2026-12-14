@@ -1,7 +1,7 @@
 use super::program::{
     self, Condition, Expression, Function, Instruction, Kind, Program, Statement,
 };
-use crate::theme::{INK, MUTED, pill_button};
+use crate::theme::{INK, MUTED, number_badge, pill_button};
 use eframe::egui::{self, Color32, RichText, Stroke, Ui, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -705,6 +705,7 @@ fn render_stack(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
+                        number_badge(ui, index + 1, Color32::from_black_alpha(130));
                         ui.label(RichText::new(name).strong().color(INK));
                         if active == Some(id) {
                             ui.colored_label(ACTIVE, "▶");
