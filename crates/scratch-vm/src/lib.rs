@@ -203,6 +203,11 @@ impl ScratchVm {
 
     /// 1フレーム分（dt秒）進める
     pub fn step_frame(&mut self, dt: f64) {
+        self.step_frame_with_budget(dt, 64);
+    }
+
+    /// 命令をひとつずつ見せる画面でも、待ち時間とスレッドを通常どおり進める。
+    pub fn step_frame_with_budget(&mut self, dt: f64, instructions_per_thread: usize) {
         self.timer += dt;
         let mut i = 0;
         while i < self.threads.len() {
@@ -228,8 +233,8 @@ impl ScratchVm {
                 }
             }
 
-            // 1フレームあたり最大64ステップ実行（無限ループでブラウザが固まらないようにする）
-            let mut budget = 64;
+            // 無限ループでもブラウザが固まらないよう、実行する命令数に上限を設ける。
+            let mut budget = instructions_per_thread;
             let mut finished = false;
             while budget > 0 {
                 budget -= 1;

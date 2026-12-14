@@ -3,6 +3,9 @@ name = "web-app"
 version.workspace = true
 edition.workspace = true
 
+[features]
+external-voice = []
+
 [dependencies]
 scratch-ast = { path = "../scratch-ast" }
 scratch-vm = { path = "../scratch-vm" }
@@ -14,9 +17,9 @@ serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rodio = { version = "0.20", default-features = false, features = ["wav"] }
+rodio = { version = "0.20", default-features = false, features = ["mp3", "wav"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "HtmlAudioElement", "Blob", "BlobPropertyBag", "Url"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "HtmlAudioElement", "Blob", "BlobPropertyBag", "Url", "Storage"] }
