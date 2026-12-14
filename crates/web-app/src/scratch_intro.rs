@@ -2,8 +2,11 @@ use crate::AppState;
 use crate::adventure::Stage;
 use crate::audio::VoiceCue;
 use crate::block_editor::{BlockEditorState, block_color, block_label};
-use crate::theme::{MUTED, card_frame, highlight_target, pill_button, voice_button};
-use eframe::egui::{self, Color32, RichText, Stroke, Ui};
+use crate::theme::{
+    MUTED, PicoMood, RowAction, card_frame, draw_pico_guide, highlight_target, pill_button,
+    program_row, section_title,
+};
+use eframe::egui::{self, Color32, RichText, Ui};
 use scratch_ast::{Expr, Stmt, StmtKind};
 use serde::{Deserialize, Serialize};
 
@@ -221,14 +224,19 @@ impl AppState {
                 VoiceCue::Guide("scratch.first.run"),
             )
         };
-        self.voice.guide(cue);
-        ui.heading(self.lesson_title(stage));
-        ui.horizontal(|ui| {
-            voice_button(ui, &mut self.voice, cue, "▶ きく");
-            ui.add(egui::Label::new(RichText::new(message).strong()).wrap());
-        });
+        let mood = if self.mission_cleared {
+            PicoMood::Happy
+        } else {
+            PicoMood::Normal
+        };
+        draw_pico_guide(ui, mood, message, &mut self.voice, cue);
+        let wide = ui.available_width() >= 630.0;
         let scene = |ui: &mut Ui, app: &mut AppState| {
             let ctx = ui.ctx().clone();
+            // 狭い画面では場面を先に見せるので、番号は付けない
+            if wide {
+                section_title(ui, 3, "スタートして みる");
+            }
             app.render_scratch_scene(ui, &ctx, stage);
             if !app.is_playing {
                 let run = ui
@@ -250,6 +258,7 @@ impl AppState {
             }
         };
         let commands = |ui: &mut Ui, app: &mut AppState| {
+            section_title(ui, 1, "ブロックを おす");
             ui.add_enabled_ui(!app.is_playing, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for (index, (label, kind, _, _)) in choices.iter().enumerate() {
@@ -265,31 +274,49 @@ impl AppState {
             });
             card_frame().inner_margin(egui::Margin::same(9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong("ピコに おしえる じゅんばん");
-                    app.scratch_undo_button(ui);
-                });
+                section_title(ui, 2, "うえから じゅんばんに うごく");
                 if app.blocks.is_empty() {
-                    ui.colored_label(MUTED, "ブロックを おすと、ここに ならぶよ。");
+                    ui.colored_label(MUTED, "ブロックを おすと、ここに たてに ならぶよ。");
                 }
-                ui.horizontal_wrapped(|ui| {
-                    for (index, stmt) in app.blocks.iter().enumerate() {
-                        let active = app.vm.active_block_id.as_deref() == Some(&stmt.id)
-                            || matches!(&stmt.kind, StmtKind::Repeat { body, .. } if body.iter().any(|child| app.vm.active_block_id.as_deref() == Some(&child.id)));
-                        let block = egui::Frame::new().fill(block_color(&stmt.kind)).corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(8, 5));
-                        let block = if active { block.stroke(Stroke::new(3.0, Color32::YELLOW)) } else { block };
-                        block.show(ui, |ui| {
-                            ui.label(RichText::new(format!("{}  {}", index + 1, block_label(&stmt.kind, app.hiragana_mode))).strong().color(crate::theme::INK));
-                        });
+                let mut edit = None;
+                for (index, stmt) in app.blocks.iter().enumerate() {
+                    let active = app.vm.active_block_id.as_deref() == Some(&stmt.id)
+                        || matches!(&stmt.kind, StmtKind::Repeat { body, .. } if body.iter().any(|child| app.vm.active_block_id.as_deref() == Some(&child.id)));
+                    ui.push_id(&stmt.id, |ui| {
+                        let label = block_label(&stmt.kind, app.hiragana_mode);
+                        if let Some(action) = program_row(
+                            ui,
+                            index,
+                            block_color(&stmt.kind),
+                            active,
+                            !app.is_playing,
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(label).strong().color(crate::theme::INK),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        ) {
+                            edit = Some((index, action));
+                        }
+                    });
+                }
+                match edit {
+                    Some((index, RowAction::Earlier)) => app.blocks.swap(index, index - 1),
+                    Some((index, RowAction::Remove)) => {
+                        app.blocks.remove(index);
                     }
-                });
+                    None => {}
+                }
+                ui.horizontal_wrapped(|ui| app.scratch_undo_button(ui));
             });
         };
-        if ui.available_width() >= 630.0 {
+        if wide {
             ui.columns(2, |cols| {
-                scene(&mut cols[0], self);
-                commands(&mut cols[1], self);
+                commands(&mut cols[0], self);
+                scene(&mut cols[1], self);
             });
         } else {
             scene(ui, self);
@@ -305,6 +332,9 @@ impl AppState {
             ui.collapsing("ほかの ブロックと くみかえ", |ui| {
                 self.editor
                     .show_palette(ui, &mut self.blocks, self.hiragana_mode, 1, false);
+                ui.horizontal_wrapped(|ui| {
+                    self.editor.workspace_actions(ui, &mut self.blocks);
+                });
                 self.editor
                     .show_workspace(ui, &mut self.blocks, None, self.hiragana_mode);
             });

@@ -2,7 +2,6 @@ mod program;
 mod visual;
 
 use super::{WorkshopClear, WorkshopGame};
-use crate::adventure::cover;
 use crate::audio::{VoiceCue, VoicePlayer};
 use crate::theme::{MUTED, PicoMood, card_frame, draw_pico_avatar, pill_button, voice_button};
 use eframe::egui::{self, Color32, Rect, RichText, TextureHandle, Ui, Vec2, pos2, vec2};
@@ -306,20 +305,7 @@ impl MarbleDesk {
         voice: &mut VoicePlayer,
     ) -> Option<WorkshopClear> {
         let clear = self.advance(ui.ctx());
-        if ui.available_width() >= 740.0 {
-            cover(
-                ui,
-                &art.header,
-                (ui.available_width() * 0.125).min(140.0),
-                12.0,
-            );
-        }
-        ui.heading(
-            RichText::new("ピコの 玉はこびラボ")
-                .size(27.0)
-                .strong()
-                .color(ACCENT),
-        );
+        super::project_header(ui, "ピコの 玉はこびラボ", &art.header, ACCENT);
         ui.horizontal_wrapped(|ui| {
             for course in Course::ALL {
                 let done = self

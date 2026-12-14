@@ -12,7 +12,7 @@ mod theme;
 mod thinking;
 mod workshop;
 
-use adventure::{AdventureArt, AdventureMap, MapDestination, MapStart, Progress, Stage};
+use adventure::{AdventureArt, AdventureMap, MapAction, MapDestination, MapStart, Progress, Stage};
 use audio::{VoiceCue, VoicePlayer};
 
 use block_editor::BlockEditorState;
@@ -26,8 +26,8 @@ use scratch_intro::{ScratchDraft, ScratchPlayback};
 use scratch_vm::ScratchVm;
 use std::sync::Arc;
 use theme::{
-    ConfettiSystem, INK, PicoMood, apply_storybook_theme, draw_pico_guide, pill_button,
-    voice_button,
+    ConfettiSystem, INK, MUTED, PicoMood, apply_storybook_theme, centered, draw_pico_guide, pill_button,
+    section_title, voice_button,
 };
 use thinking::ThinkingGame;
 use workshop::{IntroAction, Workshop, WorkshopBonus, WorkshopGame, WorkshopRoute};
@@ -151,9 +151,9 @@ enum ScratchTab {
 
 impl ScratchTab {
     const OPTIONS: [(Self, &'static str); 3] = [
-        (Self::Palette, "ブロック"),
-        (Self::Program, "プログラム"),
-        (Self::Stage, "ステージ"),
+        (Self::Palette, "1 えらぶ"),
+        (Self::Program, "2 ならべる"),
+        (Self::Stage, "3 うごかす"),
     ];
 }
 
@@ -508,18 +508,35 @@ impl AppState {
                     )),
             )
             .show(ctx, |ui| {
-                let title = if self.hiragana_mode {
-                    "じょうほうワールド だいぼうけん！"
+                let (title, detail) = if let Screen::Lesson(stage) = self.screen {
+                    let Stage(domain, level, step) = stage;
+                    let island = domain.island_name(self.hiragana_mode);
+                    (
+                        self.lesson_title(stage),
+                        if compact {
+                            format!("レベル{level} ・ ステップ{step}")
+                        } else {
+                            format!("{island} ・ レベル{level} ・ ステップ{step}")
+                        },
+                    )
                 } else {
-                    "じょうほうワールド大冒険！"
+                    let name = if self.hiragana_mode {
+                        "じょうほうワールド だいぼうけん！"
+                    } else {
+                        "じょうほうワールド大冒険！"
+                    };
+                    (name.to_owned(), String::new())
                 };
                 let render_title = |ui: &mut egui::Ui| {
                     ui.label(
-                        egui::RichText::new(title)
-                            .size(if compact { 16.0 } else { 19.0 })
+                        egui::RichText::new(&title)
+                            .size(if compact { 17.0 } else { 20.0 })
                             .strong()
                             .color(INK),
                     );
+                    if !detail.is_empty() {
+                        ui.label(egui::RichText::new(&detail).size(13.0).color(MUTED));
+                    }
                 };
                 let render_back = |ui: &mut egui::Ui, app: &mut Self| {
                     let from_album = matches!(app.screen, Screen::Album);
@@ -557,11 +574,8 @@ impl AppState {
                     {
                         app.voice.set_enabled(enabled);
                     }
-                    let has_local_replay = matches!(
-                        app.screen,
-                        Screen::FirstTreasure | Screen::Album
-                    ) || matches!(app.screen, Screen::Lesson(stage) if stage.beginner_scratch());
-                    if !has_local_replay
+                    // ほかの画面には、その場の「きく」ボタンがある
+                    if matches!(app.screen, Screen::WorldMap)
                         && ui
                             .add_enabled(
                                 enabled,
@@ -579,20 +593,20 @@ impl AppState {
                 };
                 if wide {
                     ui.horizontal(|ui| {
-                        render_title(ui);
                         render_back(ui, self);
+                        render_title(ui);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             render_controls(ui, self)
                         });
                     });
                 } else {
-                    if matches!(self.screen, Screen::WorldMap) || !compact {
-                        ui.horizontal_wrapped(render_title);
-                    }
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         render_back(ui, self);
                         render_controls(ui, self);
                     });
+                    if !compact || matches!(self.screen, Screen::Lesson(_)) {
+                        ui.horizontal_wrapped(render_title);
+                    }
                 }
                 if !matches!(self.screen, Screen::Album) && self.album.award_banner(ui) {
                     self.open_album(true);
@@ -628,7 +642,7 @@ impl AppState {
                 };
                 scroll
                     .show(ui, |ui| {
-                        let width = ui.available_width().min(1240.0);
+                        let width = ui.available_width().min(1120.0);
                         ui.vertical_centered(|ui| {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(width, 0.0),
@@ -667,28 +681,24 @@ impl AppState {
                                         }
                                         None => {}
                                     }
-                                    ui.add_space(6.0);
-                                    destination = adventure::map_shortcuts(
-                                        ui,
-                                        self.workshop.map_art(ctx),
-                                        &self.album.map_count(),
-                                    );
-                                    ui.add_space(12.0);
-                                    let map_stage = self.map.show(
+                                    ui.add_space(8.0);
+                                    let action = self.map.show(
                                         ui,
                                         &textures.adventure,
                                         &self.lessons,
                                         &self.cleared_steps,
                                         self.hiragana_mode,
+                                        self.workshop.map_art(ctx),
+                                        &self.album.map_count(),
                                     );
-                                    ui.collapsing("ぼうけんの きろく", |ui| {
-                                        ui.label(format!(
-                                            "★ {} / {} クリア",
-                                            self.cleared_steps.len(),
-                                            self.lessons.len()
-                                        ));
-                                    });
-                                    open_lesson.or(map_stage)
+                                    match action {
+                                        Some(MapAction::Stage(stage)) => {
+                                            open_lesson = open_lesson.or(Some(stage));
+                                        }
+                                        Some(MapAction::Visit(place)) => destination = Some(place),
+                                        None => {}
+                                    }
+                                    open_lesson
                                 },
                             )
                             .inner
@@ -724,26 +734,18 @@ impl AppState {
     }
 
     fn render_minigame(&mut self, ctx: &egui::Context, stage: Stage) {
-        let title = self.lesson_title(stage);
         let Stage(domain, level, step) = stage;
-        let Some(textures) = &self.textures else {
-            return;
-        };
         let cleared = egui::CentralPanel::default()
             .show(ctx, |ui| {
                 egui::ScrollArea::both()
                     .id_salt(stage)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        adventure::lesson_banner(
-                            ui,
-                            &textures.adventure,
-                            stage,
-                            &title,
-                            self.hiragana_mode,
-                        );
-                        ui.add_space(6.0);
-                        match domain {
+                        let max_width = match domain {
+                            Domain::ComputationalThinking | Domain::InfoDesign => 1080.0,
+                            _ => 820.0,
+                        };
+                        centered(ui, max_width, |ui| match domain {
                             Domain::ComputationalThinking => {
                                 self.thinking_game.ui(ui, &mut self.voice)
                             }
@@ -755,7 +757,7 @@ impl AppState {
                                 self.moral_game.ui(ui, level, step, &mut self.voice)
                             }
                             Domain::ScratchLesson => false,
-                        }
+                        })
                     })
                     .inner
             })
@@ -794,19 +796,9 @@ impl AppState {
 
     fn render_scratch_studio(&mut self, ctx: &egui::Context, stage: Stage) {
         let Stage(_, level, step) = stage;
-        let lesson_title = self.lesson_title(stage);
         egui::TopBottomPanel::top("mission_bar")
             .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(8)))
             .show(ctx, |ui| {
-                if let Some(textures) = &self.textures {
-                    adventure::lesson_banner(
-                        ui,
-                        &textures.adventure,
-                        stage,
-                        &lesson_title,
-                        self.hiragana_mode,
-                    );
-                }
                 let status = check_scratch_mission(level, step, &self.vm);
                 let mission_text = status
                     .as_ref()
@@ -816,19 +808,6 @@ impl AppState {
                     .as_ref()
                     .map(|s| s.hint)
                     .unwrap_or("ヒント：すきな ブロックを つなげて スタートをおそう！");
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(if self.show_hint {
-                            "おだいに もどす"
-                        } else {
-                            "ヒントを みる"
-                        })
-                        .clicked()
-                    {
-                        self.show_hint = !self.show_hint;
-                    }
-                    voice_button(ui, &mut self.voice, VoiceCue::ScratchControls, "そうさを きく");
-                });
                 let (mood, guide_msg, cue) = if self.mission_cleared && level == 4 {
                     (PicoMood::Happy, "2つの 入力で テストに 合格したよ！", VoiceCue::Guide("scratch.pass_two"))
                 } else if self.mission_cleared {
@@ -843,6 +822,19 @@ impl AppState {
                     (PicoMood::Normal, mission_text, VoiceCue::Stage("scratch.task", level, step))
                 };
                 draw_pico_guide(ui, mood, guide_msg, &mut self.voice, cue);
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(if self.show_hint {
+                            "おだいに もどす"
+                        } else {
+                            "ヒントを みる"
+                        })
+                        .clicked()
+                    {
+                        self.show_hint = !self.show_hint;
+                    }
+                    voice_button(ui, &mut self.voice, VoiceCue::ScratchControls, "そうさを きく");
+                });
             });
 
         if ctx.screen_rect().width() < 870.0 {
@@ -870,7 +862,10 @@ impl AppState {
             return;
         }
 
+        let side_frame =
+            egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::same(8));
         egui::SidePanel::left("palette_panel")
+            .frame(side_frame)
             .default_width(250.0)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -880,6 +875,7 @@ impl AppState {
             });
         let stage_width = (ctx.screen_rect().width() * 0.35).clamp(265.0, 420.0);
         egui::SidePanel::right("stage_panel")
+            .frame(side_frame)
             .default_width(stage_width)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
@@ -891,7 +887,11 @@ impl AppState {
     }
 
     fn render_scratch_workspace(&mut self, ui: &mut egui::Ui) {
-        self.scratch_undo_button(ui);
+        section_title(ui, 2, "たてに ならべる");
+        ui.horizontal_wrapped(|ui| {
+            self.scratch_undo_button(ui);
+            self.editor.workspace_actions(ui, &mut self.blocks);
+        });
         self.editor.show_workspace(
             ui,
             &mut self.blocks,
@@ -901,12 +901,13 @@ impl AppState {
     }
 
     fn render_scratch_stage(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, stage: Stage) {
+        section_title(ui, 3, "うごかす");
         ui.horizontal_wrapped(|ui| {
-            if pill_button(ui, "▶ スタート！", egui::Color32::from_rgb(38, 184, 124)).clicked()
+            if pill_button(ui, "▶ スタート", egui::Color32::from_rgb(38, 184, 124)).clicked()
             {
                 self.rebuild_and_start_vm(stage);
             }
-            if pill_button(ui, "⏭ 1ステップ", egui::Color32::from_rgb(255, 155, 36)).clicked()
+            if pill_button(ui, "⏭ 1つずつ", egui::Color32::from_rgb(232, 240, 233)).clicked()
             {
                 if !self.vm.is_running() {
                     self.rebuild_and_start_vm(stage);
@@ -915,11 +916,10 @@ impl AppState {
                 self.vm.step_single_instruction();
                 self.check_scratch_clear(ctx, stage);
             }
-            if pill_button(ui, "■ リセット", egui::Color32::from_rgb(235, 90, 90)).clicked() {
+            if pill_button(ui, "■ リセット", egui::Color32::from_rgb(232, 240, 233)).clicked() {
                 self.reset_vm(stage);
             }
         });
-        ui.separator();
         self.render_scratch_scene(ui, ctx, stage);
     }
 

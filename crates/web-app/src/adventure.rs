@@ -147,13 +147,115 @@ impl Default for AdventureMap {
     }
 }
 
+pub(super) enum MapAction {
+    Stage(Stage),
+    Visit(MapDestination),
+}
+
 impl AdventureMap {
     pub fn visit(&mut self, Stage(domain, level, _): Stage) {
         self.domain = domain;
         self.level = level;
     }
 
-    pub fn show(
+    /// 広い画面は「左で島、右でステップ」、狭い画面は上から順に並べる
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        art: &AdventureArt,
+        lessons: &[LessonMeta],
+        progress: &Progress,
+        hiragana: bool,
+        shortcut_art: [&TextureHandle; 3],
+        album_count: &str,
+    ) -> Option<MapAction> {
+        let full = ui.available_width();
+        if full < 760.0 {
+            self.islands(ui, art, progress, hiragana, true);
+            ui.add_space(6.0);
+            let stage = self.steps(ui, art, lessons, progress, hiragana);
+            ui.add_space(10.0);
+            let visit = map_shortcuts(ui, shortcut_art, album_count);
+            return stage.map(MapAction::Stage).or(visit.map(MapAction::Visit));
+        }
+
+        let gap = 18.0;
+        let side = (full * 0.30).clamp(250.0, 330.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let visit = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(side, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(side);
+                        self.islands(ui, art, progress, hiragana, false);
+                        ui.add_space(10.0);
+                        map_shortcuts(ui, shortcut_art, album_count)
+                    },
+                )
+                .inner;
+            let main = full - side - gap;
+            let stage = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(main, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(main);
+                        self.steps(ui, art, lessons, progress, hiragana)
+                    },
+                )
+                .inner;
+            stage.map(MapAction::Stage).or(visit.map(MapAction::Visit))
+        })
+        .inner
+    }
+
+    fn islands(
+        &mut self,
+        ui: &mut Ui,
+        art: &AdventureArt,
+        progress: &Progress,
+        hiragana: bool,
+        compact: bool,
+    ) {
+        map_heading(
+            ui,
+            if hiragana {
+                "しまを えらぶ"
+            } else {
+                "島を選ぶ"
+            },
+        );
+        let mut picked = None;
+        if compact {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.columns(Domain::ALL.len(), |cols| {
+                for (domain, col) in Domain::ALL.into_iter().zip(cols) {
+                    if island_tile(col, art, domain, self.domain == domain, hiragana) {
+                        picked = Some(domain);
+                    }
+                }
+            });
+        } else {
+            for domain in Domain::ALL {
+                let total = progress.iter().filter(|stage| stage.0 == domain).count();
+                if island_row(ui, art, domain, total, self.domain == domain, hiragana) {
+                    picked = Some(domain);
+                }
+            }
+        }
+        if let Some(domain) = picked.filter(|&domain| domain != self.domain) {
+            self.domain = domain;
+            // 島を変えたら、まだ終わっていないレベルから見せる
+            self.level = (1..=LEVELS)
+                .find(|&level| !level_complete(progress, Stage(domain, level, 1)))
+                .unwrap_or(1);
+        }
+    }
+
+    fn steps(
         &mut self,
         ui: &mut Ui,
         art: &AdventureArt,
@@ -161,143 +263,90 @@ impl AdventureMap {
         progress: &Progress,
         hiragana: bool,
     ) -> Option<Stage> {
-        ui.label(
-            RichText::new(if hiragana {
-                "しまを えらぶ"
-            } else {
-                "島を選ぶ"
-            })
-            .size(23.0)
-            .strong(),
-        );
-
-        let columns = if ui.available_width() >= 960.0 {
-            5
-        } else if ui.available_width() >= 570.0 {
-            3
-        } else if ui.available_width() >= 350.0 {
-            2
-        } else {
-            1
-        };
-        for islands in Domain::ALL.chunks(columns) {
-            ui.columns(columns, |cols| {
-                for (&domain, col) in islands.iter().zip(cols) {
-                    let total = progress.iter().filter(|stage| stage.0 == domain).count();
-                    if island_card(col, art, domain, total, self.domain == domain, hiragana) {
-                        self.domain = domain;
-                    }
-                }
-            });
-        }
-
-        ui.add_space(18.0);
         let accent = domain_accent(self.domain);
         let mut opened = None;
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(self.domain.island_name(hiragana))
-                    .size(24.0)
+                    .size(22.0)
                     .strong()
                     .color(accent),
             );
-            ui.label(RichText::new(island_description(self.domain)).color(MUTED));
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                for level in 1..=LEVELS {
+            ui.columns(usize::from(LEVELS), |cols| {
+                for (level, col) in (1..=LEVELS).zip(cols) {
                     let selected = level == self.level;
                     let earned = level_complete(progress, Stage(self.domain, level, 1));
-                    let label = RichText::new(format!("レベル {level}")).strong();
-                    let button = if earned {
-                        egui::Button::image_and_text(art.stamp(20.0), label)
-                    } else {
-                        egui::Button::new(label)
-                    };
-                    if ui
-                        .add(
-                            button
-                                .selected(selected)
-                                .corner_radius(10.0)
-                                .min_size(egui::vec2(78.0, 36.0)),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    let mark = if earned { "★ " } else { "" };
+                    let label = RichText::new(format!("{mark}レベル {level}"))
+                        .size(if col.available_width() < 90.0 {
+                            13.0
+                        } else {
+                            15.0
+                        })
+                        .strong()
+                        .color(if selected { Color32::WHITE } else { INK });
+                    col.spacing_mut().button_padding.x = 2.0;
+                    let mut button = egui::Button::new(label).corner_radius(10.0);
+                    if selected {
+                        button = button.fill(accent);
+                    }
+                    let size = egui::vec2(col.available_width(), 40.0);
+                    let response = col
+                        .add_sized(size, button)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if response.clicked() {
                         self.level = level;
                     }
                 }
             });
             ui.label(RichText::new(level_focus(self.domain, self.level)).color(MUTED));
-            ui.add_space(4.0);
-
             let count = level_clears(progress, self.domain, self.level);
-            let next = (1..=STEPS)
-                .map(|step| Stage(self.domain, self.level, step))
-                .find(|stage| !progress.contains(stage));
-            ui.horizontal_wrapped(|ui| {
+            if count == usize::from(STEPS) {
+                ui.horizontal(|ui| {
+                    ui.add(art.stamp(32.0));
+                    ui.strong("ぼうけんスタンプ ゲット！");
+                });
+            } else {
                 ui.add(
                     egui::ProgressBar::new(count as f32 / f32::from(STEPS))
-                        .desired_width(108.0)
-                        .desired_height(9.0)
+                        .desired_height(8.0)
                         .fill(accent),
                 );
                 ui.label(
-                    RichText::new(format!("{count} / {STEPS}"))
-                        .strong()
-                        .color(accent),
+                    RichText::new(format!("{count} / {STEPS} クリア ・ ぜんぶで スタンプ"))
+                        .size(13.0)
+                        .color(MUTED),
                 );
-                if let Some(stage) = next {
-                    ui.label(RichText::new("12クリアで スタンプ").color(MUTED));
-                    if pill_button(ui, &format!("ステップ {} へ ▶", stage.2), accent).clicked()
-                    {
-                        opened = Some(stage);
-                    }
-                } else {
-                    ui.add(art.stamp(32.0));
-                    ui.strong("ぼうけんスタンプ ゲット！");
-                }
-            });
-        });
+            }
+            ui.add_space(2.0);
 
-        let missions: Vec<_> = lessons
-            .iter()
-            .filter(|lesson| lesson.domain == self.domain && lesson.level == self.level)
-            .collect();
-        ui.add_space(10.0);
-        let columns = if ui.available_width() >= 730.0 {
-            3
-        } else if ui.available_width() >= 470.0 {
-            2
-        } else {
-            1
-        };
-        for row in missions.chunks(columns) {
-            ui.columns(columns, |cols| {
-                for (&lesson, col) in row.iter().zip(cols) {
-                    let stage = Stage(lesson.domain, lesson.level, lesson.step);
-                    if mission_card(col, lesson, hiragana, progress.contains(&stage)) {
-                        opened = Some(stage);
-                    }
+            let next = (1..=STEPS)
+                .map(|step| Stage(self.domain, self.level, step))
+                .find(|stage| !progress.contains(stage));
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for lesson in lessons
+                .iter()
+                .filter(|lesson| lesson.domain == self.domain && lesson.level == self.level)
+            {
+                let stage = Stage(lesson.domain, lesson.level, lesson.step);
+                if step_row(
+                    ui,
+                    lesson,
+                    hiragana,
+                    progress.contains(&stage),
+                    next == Some(stage),
+                ) {
+                    opened = Some(stage);
                 }
-            });
-        }
+            }
+        });
         opened
     }
 }
 
-fn island_description(domain: Domain) -> &'static str {
-    match domain {
-        Domain::ScratchLesson => "ブロックを つないで、ロボットの ピコを うごかそう。",
-        Domain::ComputationalThinking => {
-            "みちじゅんを かんがえて、ピコを めいろの ゴールへ みちびこう。"
-        }
-        Domain::InfoDesign => "しまの きろくを しらべて、グラフで わかりやすく つたえよう。",
-        Domain::DeviceAndData => "カメラや パソコンを つかって、さつえいや おえかきに ちょうせん。",
-        Domain::MoralAndSecurity => {
-            "しゃしんや メッセージを どう あつかう？ おはなしの なかで えらんでみよう。"
-        }
-    }
+fn map_heading(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).size(18.0).strong().color(INK));
 }
 
 fn level_focus(domain: Domain, level: u8) -> &'static str {
@@ -351,20 +400,20 @@ pub(super) fn world_banner(
 ) -> Option<MapStart> {
     let width = ui.available_width();
     let title = if hiragana {
-        "５つのしまへ、\nぼうけんに いこう！"
+        "５つのしまへ、ぼうけんに いこう！"
     } else {
-        "５つの島へ、\n冒険に出かけよう！"
+        "５つの島へ、冒険に出かけよう！"
     };
     let dark = Color32::from_rgb(14, 63, 83);
-    let show_copy = |ui: &mut Ui, title: &str, title_size| {
+    let compact = width < 760.0;
+    let show_copy = |ui: &mut Ui| {
         ui.label(
             RichText::new(title)
-                .size(title_size)
+                .size(if compact { 20.0 } else { 26.0 })
                 .strong()
                 .color(Color32::WHITE),
         );
         ui.label(RichText::new(prompt).color(Color32::from_rgb(221, 246, 248)));
-        ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
             let play = pill_button(ui, main_label, Color32::from_rgb(251, 219, 142)).clicked();
             let replay = can_replay
@@ -390,35 +439,37 @@ pub(super) fn world_banner(
         })
         .inner
     };
-    if width < 820.0 {
+    if compact {
         egui::Frame::new()
             .fill(dark)
             .corner_radius(16.0)
             .inner_margin(egui::Margin::same(14))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                cover(ui, &art.world, (width / 4.0).clamp(84.0, 155.0), 10.0);
-                if width < 440.0 {
-                    show_copy(ui, title, 25.0)
-                } else {
-                    show_copy(ui, &title.replace('\n', " "), 25.0)
-                }
+                show_copy(ui)
             })
             .inner
     } else {
-        let height = (width / 4.05).clamp(214.0, 290.0);
-        let rect = cover(ui, &art.world, height, 20.0);
-        let copy = egui::Rect::from_min_size(
-            rect.min + egui::vec2(28.0, 12.0),
-            egui::vec2(396.0, height - 24.0),
+        let height = 148.0;
+        let rect = cover(ui, &art.world, height, 16.0);
+        // 絵の上でも文字が読めるように、左側に濃い面を敷く
+        let panel = egui::Rect::from_min_size(rect.min, egui::vec2(470.0, height));
+        ui.painter().rect_filled(
+            panel,
+            egui::CornerRadius {
+                nw: 16,
+                sw: 16,
+                ne: 0,
+                se: 0,
+            },
+            dark.gamma_multiply(0.88),
         );
         let mut copy_ui = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(copy)
+                .max_rect(panel.shrink2(egui::vec2(22.0, 14.0)))
                 .layout(Layout::top_down(Align::Min)),
         );
-        copy_ui.add_space((height - 207.0) / 2.0);
-        show_copy(&mut copy_ui, title, (width / 29.0).clamp(30.0, 38.0))
+        show_copy(&mut copy_ui)
     }
 }
 
@@ -433,112 +484,108 @@ pub(super) fn map_shortcuts(
     images: [&TextureHandle; 3],
     album_count: &str,
 ) -> Option<MapDestination> {
-    let compact = ui.available_width() < 720.0;
-    let tight = ui.available_width() < 335.0;
-    let workshop_title = if compact {
-        "ゲームづくり"
-    } else {
-        "ゲームを つくる"
-    };
-    let marble_title = if compact {
-        "玉はこびラボ"
-    } else {
-        "ピコの 玉はこびラボ"
-    };
+    map_heading(ui, "ほかの あそび");
     let [workshop, marble, chest] = images;
     let shortcuts = [
         (
             MapDestination::Workshop,
-            workshop_title,
+            "ゲームを つくる",
             "宝さがし・港の しわけ",
             workshop,
         ),
         (
             MapDestination::Marble,
-            marble_title,
+            "ピコの 玉はこびラボ",
             "ブロックで 玉を はこぶ",
             marble,
         ),
         (MapDestination::Album, "たからずかん", album_count, chest),
     ];
     let mut opened = None;
-    ui.columns(3, |columns| {
-        for ((destination, title, caption, texture), col) in shortcuts.into_iter().zip(columns) {
-            let album = matches!(destination, MapDestination::Album);
-            let tile = |ui: &mut Ui| {
-                let side = if compact { 40.0 } else { 54.0 };
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
-                match destination {
-                    MapDestination::Workshop => paint_cover(ui, texture, rect, 8.0),
-                    MapDestination::Marble => egui::Image::new(texture)
-                        .uv(egui::Rect::from_min_max(
-                            egui::pos2(0.20, 0.42),
-                            egui::pos2(0.48, 0.84),
-                        ))
-                        .corner_radius(8.0)
-                        .paint_at(ui, rect),
-                    MapDestination::Album => {
-                        ui.painter()
-                            .rect_filled(rect, 8.0, Color32::from_rgb(255, 234, 175));
-                        paint_cover(ui, texture, rect.shrink(3.0), 8.0);
-                    }
-                }
-            };
-            let label = |ui: &mut Ui| {
-                ui.label(RichText::new(title).strong().color(INK).size(if tight {
-                    12.0
-                } else if compact {
-                    14.0
-                } else {
-                    17.0
-                }));
-                if !compact || album {
-                    ui.label(RichText::new(caption).color(MUTED).size(if compact {
-                        11.0
-                    } else {
-                        13.0
-                    }));
-                } else {
-                    ui.add_space(16.0);
-                }
-            };
-            let response = card_frame()
-                .inner_margin(egui::Margin::symmetric(if tight { 5 } else { 8 }, 8))
-                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(209, 221, 212)))
-                .show(col, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    if compact {
-                        ui.vertical_centered(|ui| {
-                            tile(ui);
-                            label(ui);
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            tile(ui);
-                            ui.vertical(label);
-                        });
-                    }
-                })
-                .response
-                .interact(egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
-            if response.hovered() || response.has_focus() {
-                col.painter().rect_stroke(
-                    response.rect,
-                    14.0,
-                    egui::Stroke::new(1.5, Color32::from_rgb(32, 119, 113)),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            if response.clicked() {
-                opened = Some(destination);
+    for (destination, title, caption, texture) in shortcuts {
+        let (rect, response) = row(ui, 56.0, title, None);
+        let tile = thumbnail_rect(rect);
+        match destination {
+            MapDestination::Workshop => paint_cover(ui, texture, tile, 8.0),
+            MapDestination::Marble => egui::Image::new(texture)
+                .uv(egui::Rect::from_min_max(
+                    egui::pos2(0.20, 0.42),
+                    egui::pos2(0.48, 0.84),
+                ))
+                .corner_radius(8.0)
+                .paint_at(ui, tile),
+            MapDestination::Album => {
+                ui.painter()
+                    .rect_filled(tile, 8.0, Color32::from_rgb(255, 234, 175));
+                let side = tile.height() - 4.0;
+                let chest = egui::Rect::from_center_size(tile.center(), Vec2::splat(side));
+                paint_cover(ui, texture, chest, 8.0);
             }
         }
-    });
+        row_text(ui, rect, tile.right() + 10.0, title, INK, caption);
+        if response.clicked() {
+            opened = Some(destination);
+        }
+    }
     opened
+}
+
+/// 一覧の1行。行全体が押せるボタンになる
+fn row(
+    ui: &mut Ui,
+    height: f32,
+    name: &str,
+    accent: Option<Color32>,
+) -> (egui::Rect, egui::Response) {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, accent.is_some(), name)
+    });
+    let card = card_frame();
+    let hot = response.hovered() || response.has_focus();
+    let (fill, stroke) = match accent {
+        Some(color) => (
+            card.fill.lerp_to_gamma(color, 0.12),
+            egui::Stroke::new(2.0, color),
+        ),
+        None if hot => (
+            Color32::from_rgb(232, 243, 236),
+            egui::Stroke::new(1.5, Color32::from_rgb(32, 119, 113)),
+        ),
+        None => (card.fill, card.stroke),
+    };
+    ui.painter()
+        .rect(rect, 10.0, fill, stroke, egui::StrokeKind::Inside);
+    (rect, response)
+}
+
+fn thumbnail_rect(row: egui::Rect) -> egui::Rect {
+    egui::Rect::from_min_size(
+        row.min + Vec2::splat(6.0),
+        egui::vec2(62.0, row.height() - 12.0),
+    )
+}
+
+fn row_text(ui: &Ui, rect: egui::Rect, left: f32, title: &str, color: Color32, caption: &str) {
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.text(
+        egui::pos2(left, rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(16.0),
+        color,
+    );
+    painter.text(
+        egui::pos2(left, rect.center().y + 12.0),
+        egui::Align2::LEFT_CENTER,
+        caption,
+        egui::FontId::proportional(12.0),
+        MUTED,
+    );
 }
 
 pub(crate) fn cover(ui: &mut Ui, texture: &TextureHandle, height: f32, radius: f32) -> egui::Rect {
@@ -560,7 +607,7 @@ fn paint_cover(ui: &Ui, texture: &TextureHandle, rect: egui::Rect, radius: f32) 
         .paint_at(ui, rect);
 }
 
-fn island_card(
+fn island_row(
     ui: &mut Ui,
     art: &AdventureArt,
     domain: Domain,
@@ -569,127 +616,113 @@ fn island_card(
     hiragana: bool,
 ) -> bool {
     let accent = domain_accent(domain);
-    let stroke = if selected {
-        egui::Stroke::new(2.0, accent)
-    } else {
-        card_frame().stroke
-    };
     let name = domain.island_name(hiragana);
-    let response = card_frame()
-        .inner_margin(egui::Margin::same(8))
-        .stroke(stroke)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let height = (ui.available_width() * 0.55).clamp(70.0, 120.0);
-            cover(ui, art.island(domain), height, 9.0);
-            ui.add_sized(
-                [ui.available_width(), 36.0],
-                egui::Label::new(
-                    RichText::new(name)
-                        .color(if selected { accent } else { INK })
-                        .size(15.0)
-                        .strong(),
-                )
-                .wrap(),
-            );
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{total} / {} クリア", LEVELS * STEPS))
-                        .size(12.0)
-                        .color(MUTED),
-                );
-                if selected {
-                    ui.label(RichText::new("●").size(11.0).color(accent));
-                }
-            });
-        })
-        .response
-        .interact(egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name)
-    });
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_stroke(
-            response.rect,
-            14.0,
-            egui::Stroke::new(1.5, accent),
-            egui::StrokeKind::Inside,
-        );
-    }
+    let (rect, response) = row(ui, 56.0, name, selected.then_some(accent));
+    let tile = thumbnail_rect(rect);
+    paint_cover(ui, art.island(domain), tile, 8.0);
+    row_text(
+        ui,
+        rect,
+        tile.right() + 10.0,
+        name,
+        if selected { accent } else { INK },
+        &format!("{total} / {} クリア", LEVELS * STEPS),
+    );
     response.clicked()
 }
 
-fn mission_card(ui: &mut Ui, lesson: &LessonMeta, hiragana: bool, cleared: bool) -> bool {
-    let accent = domain_accent(lesson.domain);
-    card_frame()
-        .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{:02}", lesson.step))
-                        .size(19.0)
-                        .strong()
-                        .color(accent),
-                );
-                ui.add_sized(
-                    [ui.available_width(), 44.0],
-                    egui::Label::new(RichText::new(lesson.display_title(hiragana)).strong()).wrap(),
-                );
-            });
-            let label = if cleared {
-                "★ クリアずみ・もういちど"
-            } else {
-                "あそぶ ▶"
-            };
-            ui.add_sized(
-                [ui.available_width(), 32.0],
-                egui::Button::new(RichText::new(label).strong().color(accent))
-                    .fill(accent.gamma_multiply(0.09))
-                    .stroke(egui::Stroke::NONE),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        })
-        .inner
-}
-
-pub fn lesson_banner(
+/// 狭い画面用。5つの島を1段に収める
+fn island_tile(
     ui: &mut Ui,
     art: &AdventureArt,
-    Stage(domain, level, step): Stage,
-    title: &str,
+    domain: Domain,
+    selected: bool,
     hiragana: bool,
-) {
+) -> bool {
     let accent = domain_accent(domain);
-    card_frame()
-        .inner_margin(egui::Margin::same(9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let image_width = (ui.available_width() * 0.26).clamp(92.0, 270.0);
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(image_width, 76.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(image_width);
-                        cover(ui, art.island(domain), 76.0, 10.0);
-                    },
-                );
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(domain.island_name(hiragana))
-                            .strong()
-                            .color(accent),
-                    );
-                    ui.label(RichText::new(title).strong().size(22.0));
-                    ui.label(
-                        RichText::new(format!("レベル {level}  /  ステップ {step}")).color(MUTED),
-                    );
-                });
-            });
-        });
+    let name = domain.island_name(hiragana);
+    let (rect, response) = row(ui, 88.0, name, selected.then_some(accent));
+    let tile = egui::Rect::from_min_size(
+        rect.min + Vec2::splat(4.0),
+        egui::vec2(rect.width() - 8.0, 44.0),
+    );
+    paint_cover(ui, art.island(domain), tile, 7.0);
+    let mut job = egui::text::LayoutJob::simple(
+        name.trim_end_matches("しま")
+            .trim_end_matches('島')
+            .trim_end_matches('の')
+            .to_owned(),
+        egui::FontId::proportional(11.0),
+        if selected { accent } else { INK },
+        rect.width() - 6.0,
+    );
+    job.halign = Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let top = tile.bottom() + (rect.bottom() - tile.bottom() - galley.size().y) / 2.0;
+    ui.painter()
+        .with_clip_rect(rect)
+        .galley(egui::pos2(rect.center().x, top), galley, INK);
+    response.clicked()
+}
+
+fn step_row(ui: &mut Ui, lesson: &LessonMeta, hiragana: bool, cleared: bool, next: bool) -> bool {
+    let accent = domain_accent(lesson.domain);
+    let title = lesson.display_title(hiragana);
+    let (status, status_color) = if cleared {
+        ("★ クリア", Color32::from_rgb(140, 92, 10))
+    } else if next {
+        ("あそぶ ▶", accent)
+    } else {
+        ("▶", MUTED)
+    };
+    let status = ui.painter().layout_no_wrap(
+        status.to_owned(),
+        egui::FontId::proportional(14.0),
+        status_color,
+    );
+    let left = 48.0;
+    let text_width = (ui.available_width() - left - status.size().x - 22.0).max(40.0);
+    let text = ui.painter().layout(
+        title.to_string(),
+        egui::FontId::proportional(16.0),
+        INK,
+        text_width,
+    );
+    let height = (text.size().y + 14.0).max(44.0);
+    let (rect, response) = row(ui, height, &title, next.then_some(accent));
+    let center = egui::pos2(rect.left() + 25.0, rect.center().y);
+    let filled = cleared || next;
+    ui.painter().circle(
+        center,
+        14.0,
+        if filled {
+            accent
+        } else {
+            accent.gamma_multiply(0.12)
+        },
+        egui::Stroke::NONE,
+    );
+    ui.painter().text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        lesson.step,
+        egui::FontId::proportional(15.0),
+        if filled { Color32::WHITE } else { accent },
+    );
+    ui.painter().galley(
+        egui::pos2(rect.left() + left, rect.center().y - text.size().y / 2.0),
+        text,
+        INK,
+    );
+    ui.painter().galley(
+        egui::pos2(
+            rect.right() - 12.0 - status.size().x,
+            rect.center().y - status.size().y / 2.0,
+        ),
+        status,
+        status_color,
+    );
+    response.clicked()
 }
 
 pub fn clear_banner(

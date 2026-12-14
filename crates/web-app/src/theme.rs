@@ -48,6 +48,10 @@ pub fn apply_storybook_theme(ctx: &egui::Context) {
     style.visuals = visuals;
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
     style.spacing.button_padding = egui::vec2(14.0, 8.0);
+    // 行の高さをボタンに合わせ、横に並ぶ文字とボタンの中心をそろえる
+    style.spacing.interact_size.y = 40.0;
+    // ブロックのドラッグ中に、まわりの文字が選択されないようにする
+    style.interaction.selectable_labels = false;
     style
         .text_styles
         .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
@@ -117,6 +121,43 @@ pub fn highlight_target(ui: &egui::Ui, response: &egui::Response) {
         12.0,
         egui::Stroke::new(3.0, egui::Color32::from_rgb(242, 171, 40)),
         egui::StrokeKind::Outside,
+    );
+}
+
+/// 中身を中央に寄せ、読みやすい幅までに収める
+pub fn centered<R>(ui: &mut egui::Ui, max_width: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let width = ui.available_width().min(max_width);
+    ui.vertical_centered(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(width);
+                add(ui)
+            },
+        )
+        .inner
+    })
+    .inner
+}
+
+/// 「1 えらぶ → 2 ならべる → 3 うごかす」のような作業順の見出し
+pub fn section_title(ui: &mut egui::Ui, number: usize, title: &str) {
+    ui.horizontal(|ui| {
+        number_badge(ui, number, egui::Color32::from_rgb(32, 119, 113));
+        ui.label(egui::RichText::new(title).size(18.0).strong().color(INK));
+    });
+}
+
+pub fn number_badge(ui: &mut egui::Ui, number: usize, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 13.0, color);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        number,
+        egui::FontId::proportional(14.0),
+        egui::Color32::WHITE,
     );
 }
 
@@ -312,28 +353,20 @@ pub fn draw_pico_guide(
     let t = ui.ctx().input(|i| i.time) as f32;
     let bob = (t * 3.0).sin() * 2.5;
 
-    card_frame().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-            let p = ui.painter_at(rect);
-            let c = egui::pos2(rect.center().x, rect.center().y + bob);
-            draw_pico_avatar(&p, c, 1.0, mood);
-
-            ui.add_space(6.0);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("ピコ")
-                            .strong()
-                            .size(13.0)
-                            .color(egui::Color32::from_rgb(56, 148, 255)),
-                    );
-                    voice_button(ui, voice, cue, "▶ きく");
-                });
-                ui.label(egui::RichText::new(message).size(16.0).strong());
+    card_frame()
+        .inner_margin(egui::Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(48.0, 52.0), egui::Sense::hover());
+                let p = ui.painter_at(rect);
+                let c = egui::pos2(rect.center().x, rect.center().y + 5.0 + bob * 0.5);
+                draw_pico_avatar(&p, c, 0.8, mood);
+                voice_button(ui, voice, cue, "▶ きく");
+                ui.add(egui::Label::new(egui::RichText::new(message).size(16.0).strong()).wrap());
             });
         });
-    });
 }
 
 pub fn voice_button(ui: &mut egui::Ui, voice: &mut VoicePlayer, cue: VoiceCue, label: &str) {
@@ -360,4 +393,57 @@ pub fn spoken_choice(
         pill_button(ui, label, color).clicked()
     })
     .inner
+}
+
+pub enum RowAction {
+    Earlier,
+    Remove,
+}
+
+/// プログラムの1行。命令は必ず縦に並び、番号が実行順、右端が編集ボタンになる
+pub fn program_row(
+    ui: &mut egui::Ui,
+    index: usize,
+    color: egui::Color32,
+    active: bool,
+    editable: bool,
+    content: impl FnOnce(&mut egui::Ui),
+) -> Option<RowAction> {
+    let mut action = None;
+    egui::Frame::new()
+        .fill(color.gamma_multiply(if active { 0.30 } else { 0.10 }))
+        .stroke(if active {
+            egui::Stroke::new(3.0, egui::Color32::from_rgb(242, 171, 40))
+        } else {
+            egui::Stroke::new(1.0, color.gamma_multiply(0.45))
+        })
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                number_badge(ui, index + 1, color);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().button_padding.x = 8.0;
+                    let size = egui::vec2(38.0, 38.0);
+                    if ui
+                        .add_enabled(editable, egui::Button::new("×").min_size(size))
+                        .on_hover_text("けす")
+                        .clicked()
+                    {
+                        action = Some(RowAction::Remove);
+                    }
+                    if ui
+                        .add_enabled(editable && index > 0, egui::Button::new("↑").min_size(size))
+                        .on_hover_text("ひとつ うえへ")
+                        .clicked()
+                    {
+                        action = Some(RowAction::Earlier);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), content);
+                });
+            });
+        });
+    action
 }
