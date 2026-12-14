@@ -612,7 +612,7 @@ fn point_at(plot: Rect, x: f32, y: f32) -> Pos2 {
     )
 }
 
-pub(crate) fn pie(ui: &mut Ui, labels: [&str; 3], counts: [u8; 3], unit: &str) {
+fn pie(ui: &mut Ui, labels: [&str; 3], counts: [u8; 3], unit: &str) {
     let total: u8 = counts.iter().sum();
     if total == 0 {
         ui.label("とどけた にもつが 0こ なので、わりあいは まだ ないよ。");
@@ -657,65 +657,6 @@ pub(crate) fn pie(ui: &mut Ui, labels: [&str; 3], counts: [u8; 3], unit: &str) {
         }
         ui.label(format!("ぜんぶで {total}{unit}"));
     });
-}
-
-pub(crate) fn cargo_bars(ui: &mut Ui, labels: [&str; 3], counts: [u8; 3]) {
-    let max = f32::from(counts.into_iter().max().unwrap_or(0).max(1));
-    for ((label, count), color) in labels.into_iter().zip(counts).zip(COLORS) {
-        ui.label(format!("{label}　{count}こ"));
-        let (bar, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width().min(420.0), 17.0),
-            egui::Sense::hover(),
-        );
-        ui.painter()
-            .rect_filled(bar, 4.0, Color32::from_rgb(229, 238, 233));
-        if count != 0 {
-            ui.painter().rect_filled(
-                Rect::from_min_size(
-                    bar.min,
-                    egui::vec2(bar.width() * f32::from(count) / max, bar.height()),
-                ),
-                4.0,
-                color,
-            );
-        }
-    }
-}
-
-pub(crate) fn cargo_line(ui: &mut Ui, labels: [&str; 3], values: [u8; 3]) {
-    let max = values.into_iter().max().unwrap_or(0).max(2);
-    let plot = graph_area(ui, "じかん", "にもつ（こ）", 4, max);
-    let points: [Pos2; 3] = std::array::from_fn(|i| {
-        point_at(
-            plot.bounds,
-            (i + 1) as f32 / 4.0,
-            f32::from(values[i]) / f32::from(max),
-        )
-    });
-    plot.painter
-        .add(egui::Shape::line(points.to_vec(), Stroke::new(3.0, BLUE)));
-    for ((point, label), value) in points.into_iter().zip(labels).zip(values) {
-        plot.painter.circle_filled(point, 5.0, BLUE);
-        let (offset, align) = if point.y < plot.bounds.top() + 12.0 {
-            (9.0, egui::Align2::CENTER_TOP)
-        } else {
-            (-9.0, egui::Align2::CENTER_BOTTOM)
-        };
-        plot.painter.text(
-            point + egui::vec2(0.0, offset),
-            align,
-            value,
-            egui::FontId::proportional(15.0),
-            INK,
-        );
-        plot.painter.text(
-            egui::pos2(point.x, plot.bounds.bottom() + 4.0),
-            egui::Align2::CENTER_TOP,
-            label,
-            egui::FontId::proportional(14.0),
-            INK,
-        );
-    }
 }
 
 fn strips(ui: &mut Ui, groups: [&str; 2], choice: &str, counts: [(u8, u8); 2]) {

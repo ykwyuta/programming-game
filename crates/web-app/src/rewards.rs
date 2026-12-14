@@ -95,7 +95,7 @@ impl Reward {
             ),
             Self::Maker => (
                 "ゲームの つくえ",
-                "じぶんで つくった コースや しわけを クリア",
+                "じぶんで つくった コースを クリア",
                 "たからばこを ひとつ うごかすだけで、あたらしい ゲームの できあがり。",
             ),
             Self::Key => (
@@ -115,7 +115,7 @@ impl Reward {
             ),
             Self::Cargo => (
                 "ふねの たからばこ",
-                "みなとの にもつの しわけを クリア",
+                "しわけマシンの おだいを 1つ クリア",
                 "ふねが はこんで きた、みどりの ひもの ついた はこ。なかみは なんだろう？",
             ),
             Self::Medal => (
@@ -135,7 +135,7 @@ impl Reward {
             ),
             Self::SwiftShip => (
                 "はやての ふね",
-                "みなとの うでだめしで 6つの はこを いっかいずつで とどける",
+                "しわけマシンの 4つの おだいを ぜんぶ クリア",
                 "ぜんぶの はこが とどいたら、あおい ふねが おいわいに やってきたよ。",
             ),
             Self::TwinKeys => (
@@ -232,9 +232,8 @@ impl RewardGoal {
         let destination = match reward {
             Key | Maker => Intro,
             Shell => Workshop(Route::Treasure),
-            Cargo => Workshop(Route::Harbor),
+            Cargo | SwiftShip => Workshop(Route::Sorting),
             Shortcut => Workshop(Route::ShortTreasure),
-            SwiftShip => Workshop(Route::HarborChallenge),
             TwinKeys => Workshop(Route::Forks),
             MakerKit => Workshop(Route::TreasureEditor),
             GrandPrize => return None,

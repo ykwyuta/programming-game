@@ -1,6 +1,6 @@
-mod harbor;
 mod intro;
 mod marble;
+mod sorting;
 mod treasure;
 
 use crate::adventure::cover;
@@ -16,7 +16,7 @@ pub(super) struct Workshop {
     page: Page,
     pub intro: intro::TreasureIntro,
     treasure: treasure::TreasureDesk,
-    harbor: harbor::HarborDesk,
+    sorting: sorting::SortingMachine,
     marble: marble::MarbleDesk,
     art: Option<WorkshopArt>,
     reset_scroll: bool,
@@ -26,7 +26,7 @@ pub(super) use intro::IntroAction;
 
 pub(super) enum WorkshopGame {
     Treasure,
-    Harbor,
+    Sorting,
     Marble,
 }
 
@@ -36,15 +36,14 @@ pub(crate) enum WorkshopRoute {
     ShortTreasure,
     Forks,
     TreasureEditor,
-    Harbor,
-    HarborChallenge,
+    Sorting,
     Marble,
 }
 
 pub(super) enum WorkshopBonus {
     Shortcut,
     Forks,
-    Flawless,
+    AllSorted,
 }
 
 pub(super) struct WorkshopClear {
@@ -58,7 +57,7 @@ pub(super) struct WorkshopClear {
 enum Page {
     Lobby,
     Treasure,
-    Harbor,
+    Sorting,
     Marble,
 }
 
@@ -74,7 +73,6 @@ struct WorkshopArt {
     wharf: TextureHandle,
     key: TextureHandle,
     chest: TextureHandle,
-    crate_box: TextureHandle,
     boat: TextureHandle,
     marble: marble::MarbleArt,
 }
@@ -96,7 +94,6 @@ impl WorkshopArt {
             wharf: load!("workshop_harbor_wharf.jpg"),
             key: load!("workshop_treasure_key.png"),
             chest: load!("workshop_treasure_chest.png"),
-            crate_box: load!("workshop_harbor_crate.png"),
             boat: load!("workshop_harbor_boat.png"),
             marble: marble::MarbleArt::new(ctx),
         }
@@ -109,7 +106,7 @@ impl Default for Workshop {
             page: Page::Lobby,
             intro: intro::TreasureIntro::default(),
             treasure: treasure::TreasureDesk::default(),
-            harbor: harbor::HarborDesk::default(),
+            sorting: sorting::SortingMachine::default(),
             marble: marble::MarbleDesk::default(),
             art: None,
             reset_scroll: false,
@@ -145,13 +142,9 @@ impl Workshop {
                 }
                 Page::Treasure
             }
-            Harbor | HarborChallenge => {
-                self.harbor.open_sample(if matches!(route, Harbor) {
-                    harbor::HarborCourse::Colors
-                } else {
-                    harbor::HarborCourse::Challenge
-                });
-                Page::Harbor
+            Sorting => {
+                self.sorting.open_next();
+                Page::Sorting
             }
             Marble => {
                 self.marble.return_to_course();
@@ -196,7 +189,7 @@ impl Workshop {
         let view = match self.page {
             Page::Lobby => None,
             Page::Treasure => Some((self.treasure.mode(), self.treasure.course_id())),
-            Page::Harbor => Some((self.harbor.mode(), self.harbor.course_id())),
+            Page::Sorting => Some((Mode::Sample, self.sorting.problem())),
             Page::Marble => Some((Mode::Sample, self.marble.course_id())),
         };
         egui::CentralPanel::default()
@@ -227,13 +220,16 @@ impl Workshop {
                                     match self.page {
                                         Page::Lobby => {
                                             if let Some(page) = lobby(ui, art, voice) {
+                                                if page == Page::Sorting {
+                                                    self.sorting.open_next();
+                                                }
                                                 self.page = page;
                                                 ui.ctx().request_repaint();
                                             }
                                             None
                                         }
                                         Page::Treasure => self.treasure.show(ui, art, voice),
-                                        Page::Harbor => self.harbor.show(ui, art, voice),
+                                        Page::Sorting => self.sorting.show(ui, art, voice),
                                         Page::Marble => self.marble.show(ui, &art.marble, voice),
                                     }
                                 },
@@ -260,7 +256,7 @@ fn lobby(ui: &mut Ui, art: &WorkshopArt, voice: &mut VoicePlayer) -> Option<Page
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(
             MUTED,
-            "みほんで あそぶ → ルールを かえる → じぶんの ゲームで あそぶ",
+            "あそんで しくみが わかったら、じぶんでも つくってみよう。",
         );
         voice_button(ui, voice, cue, "▶ きく");
     });
@@ -274,9 +270,9 @@ fn lobby(ui: &mut Ui, art: &WorkshopArt, voice: &mut VoicePlayer) -> Option<Page
                 &art.cove,
                 TREASURE,
             ),
-            Page::Harbor => (
-                "みなとの にもつの しわけ",
-                "いろや おもさで にもつを わける、ふねの ルールを つくろう。",
+            Page::Sorting => (
+                "しわけマシンを つくろう",
+                "「もし あかなら 1の ふね」と ルールを きめると、マシンが はこを はこぶよ。",
                 &art.wharf,
                 HARBOR,
             ),
@@ -306,11 +302,11 @@ fn lobby(ui: &mut Ui, art: &WorkshopArt, voice: &mut VoicePlayer) -> Option<Page
     if ui.available_width() >= 650.0 {
         ui.columns(2, |columns| {
             cards(&mut columns[0], Page::Treasure);
-            cards(&mut columns[1], Page::Harbor);
+            cards(&mut columns[1], Page::Sorting);
         });
     } else {
         cards(ui, Page::Treasure);
-        cards(ui, Page::Harbor);
+        cards(ui, Page::Sorting);
     }
     cards(ui, Page::Marble);
     ui.colored_label(MUTED, RichText::new("VOICEVOX:ずんだもん").size(12.0));

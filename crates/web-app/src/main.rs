@@ -346,13 +346,13 @@ impl eframe::App for AppState {
                 if let Some(clear) = self.workshop.show(ctx, &mut self.voice) {
                     let reward = match clear.game {
                         WorkshopGame::Treasure => Some(Reward::Shell),
-                        WorkshopGame::Harbor => Some(Reward::Cargo),
+                        WorkshopGame::Sorting => Some(Reward::Cargo),
                         WorkshopGame::Marble => None,
                     };
                     let bonus = clear.bonus.map(|bonus| match bonus {
                         WorkshopBonus::Shortcut => Reward::Shortcut,
                         WorkshopBonus::Forks => Reward::TwinKeys,
-                        WorkshopBonus::Flawless => Reward::SwiftShip,
+                        WorkshopBonus::AllSorted => Reward::SwiftShip,
                     });
                     self.album.award(
                         reward
