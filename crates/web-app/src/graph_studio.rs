@@ -320,8 +320,14 @@ impl GraphStudio {
             "毎日 同じ じかんに しらべた きろく"
         });
         ui.horizontal_wrapped(|ui| {
-            for (day, value) in labels.iter().zip(trend.values) {
-                ui.label(format!("{day}：{value} {}", trend.unit));
+            for (index, day) in labels.iter().enumerate() {
+                let before = index.checked_sub(1).map(|before| trend.values[before]);
+                let record = if self.stage == 1 {
+                    format!("{} {}", trend.values[index], trend.unit)
+                } else {
+                    record(before, trend.values[index], trend.unit)
+                };
+                ui.label(format!("{day}：{record}　"));
             }
         });
         let plot = graph_area(
@@ -373,7 +379,11 @@ impl GraphStudio {
                                 "点を おけたよ。じゅんばんに つなぐと、かわりかたが みえるね。";
                         } else {
                             self.wrong = true;
-                            self.feedback = "いまの きろくを、グラフの うえで たしかめよう。";
+                            self.feedback = if self.stage == 1 {
+                                "いまの きろくを、グラフの うえで たしかめよう。"
+                            } else {
+                                "まえの 点から、いくつ うえ？ それとも した？ グラフの めもりを かぞえてみよう。"
+                            };
                         }
                     }
                 }
@@ -567,6 +577,18 @@ impl GraphStudio {
     }
 }
 
+/// 2つめからは 数を 見せず、まえとの ちがいだけを つたえる
+fn record(before: Option<u8>, value: u8, unit: &str) -> String {
+    let Some(before) = before else {
+        return format!("{value} {unit}");
+    };
+    match value.cmp(&before) {
+        std::cmp::Ordering::Greater => format!("まえより {} ふえた", value - before),
+        std::cmp::Ordering::Less => format!("まえより {} へった", before - value),
+        std::cmp::Ordering::Equal => "まえと おなじ".to_owned(),
+    }
+}
+
 struct Plot {
     bounds: Rect,
     painter: egui::Painter,
@@ -724,6 +746,14 @@ fn relation(pairs: [(u8, u8); 5]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_after_the_first_only_tell_the_change() {
+        assert_eq!(record(None, 3, "せき"), "3 せき");
+        assert_eq!(record(Some(3), 7, "せき"), "まえより 4 ふえた");
+        assert_eq!(record(Some(7), 6, "せき"), "まえより 1 へった");
+        assert_eq!(record(Some(2), 2, "せき"), "まえと おなじ");
+    }
 
     #[test]
     fn trend_questions_have_unique_peaks_and_increases() {

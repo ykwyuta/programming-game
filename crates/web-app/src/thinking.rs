@@ -48,6 +48,38 @@ impl Direction {
     }
 }
 
+/// S スタート、G ゴール、K カギ、# かべ。どのコースも いちばん みじかい みちは 1つだけ
+const MAZES: [&[&str]; 12] = [
+    &["..G..", "###.#", ".....", "#.#.#", "..S.."],
+    &["..#..", "#S##.", ".....", "#.##.", "G..K."],
+    &[".#.#.", "...K.", ".#.#G", ".....", ".#.#S"],
+    &[".S...", ".#.##", ".....", ".#G##", "K...."],
+    &[".#.#.G", ".....#", ".#.#..", "..#..#", "S#.#..", ".....#"],
+    &["......", "#.#.#.", ".G.##.", "#.#..K", "...S#.", "#.#..."],
+    &["#.....", "GK#.#.", ".##.#.", "......", "###.#.", "....S."],
+    &["...#.#", ".#.K..", ".G.#.#", ".##...", ".S..#.", ".#.#.."],
+    &["..S.G.", ".##.#.", "......", "##.#.#", "..K...", ".#.#.#"],
+    &[".#.G..", "...#.#", "#.#..S", "K...#.", ".#.##.", "..###."],
+    &["#.....", "..##K#", "#.....", "G.#.##", "#.#.#.", "....S."],
+    &["###...", "####.#", "##....", "##.##K", "#S.G#.", "..#..."],
+];
+
+/// 近い みちは 曲がる ところが 多くて、めいれいが たりなくなる コース
+const REPEAT_MAZES: [&[&str]; 12] = [
+    &["...#...", ".#...#.", "#..#.G.", "S.#.#.#", ".#.....", ".##.#.#", "......."],
+    &["......#", ".#.##..", "....#.#", ".##...#", "....#S.", "G##..##", "...#..#"],
+    &["##..##.", "##.##..", "#...#.#", ".G#....", ".##.#S#", ".......", "#.#.#.#"],
+    &["#...S..", "..#.#.#", "#......", "..##.#.", "#.#G...", "....#.#", "#.#.#.."],
+    &[".#.###.", "..S.##.", ".##..#.", ".#.#...", ".....#.", ".##G#.#", "......."],
+    &[".#.....", "..##.#.", "#..#...", "..#.G#.", "#...##.", "S#.#.#.", "......."],
+    &["#.#.S..", "....##.", ".#.#...", "....#.#", "#.#....", "....#.#", "#.#G..."],
+    &["..##..S", "#....#.", "G#.#...", "....#.#", ".##....", ".#.##.#", "......."],
+    &["...S#.#", ".##...G", "...#.#.", ".#.#.##", "...K...", ".##.#.#", "......."],
+    &["....K..", "###.#.#", ".......", "#.#.#.#", "..S...#", "#.#.#..", "#G...#."],
+    &[".......", ".#.##.#", ".#.....", "...##K#", ".#.....", "##.#.#.", "S..#G.."],
+    &["....#..", "#.#..K#", "G#..#..", ".#.#..#", "....#.#", "#.#..S.", "...#.#."],
+];
+
 #[derive(Clone, Copy, Debug)]
 enum Command {
     Move(Direction, usize),
@@ -111,6 +143,29 @@ impl Board {
             key: None,
             gate: None,
         }
+    }
+
+    fn from_rows(rows: &[&str]) -> Self {
+        let find = |mark: char| {
+            rows.iter()
+                .enumerate()
+                .find_map(|(y, row)| row.chars().position(|cell| cell == mark).map(|x| (x, y)))
+        };
+        let path = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(y, row)| {
+                let open = row.chars().enumerate().filter(|(_, cell)| *cell != '#');
+                open.map(move |(x, _)| (x, y))
+            })
+            .collect();
+        Self::custom(
+            rows.len(),
+            path,
+            find('S').expect("the maze has a start"),
+            find('G').expect("the maze has a goal"),
+            find('K'),
+        )
     }
 
     fn draw_path(
@@ -180,6 +235,7 @@ pub struct ThinkingGame {
     level: u8,
     repeats: bool,
     branches: bool,
+    debug: bool,
     board_index: usize,
     preview: usize,
     moves_per_command: usize,
@@ -204,32 +260,12 @@ impl Default for ThinkingGame {
 
 impl ThinkingGame {
     pub fn for_stage(level: u8, step: u8) -> Self {
-        use Direction::{Down as D, Left as L, Right as R, Up as U};
+        use Direction::{Down as D, Right as R, Up as U};
         let variant = usize::from((step - 1) / 4);
         let (boards, budget) = match level {
-            1 => {
-                let routes: &[&[(Direction, usize)]] = &[
-                    &[(R, 2), (D, 2)],
-                    &[(R, 3), (D, 2), (L, 2), (D, 2)],
-                    &[(D, 3), (R, 2), (U, 2), (R, 2), (D, 3)],
-                ];
-                let mut board = Board::new(5, (0, 0), routes[variant]);
-                if step > 1 && step % 4 != 0 {
-                    board.key = Some(board.path[2 + variant]);
-                }
-                (vec![board.oriented(step)], 18)
-            }
-            2 => {
-                let routes: &[&[(Direction, usize)]] = &[
-                    &[(R, 5), (D, 2), (L, 3), (D, 3)],
-                    &[(D, 4), (R, 3), (U, 2), (R, 3), (D, 4)],
-                    &[(R, 5), (D, 2), (L, 3), (D, 2), (R, 4), (D, 2)],
-                ];
-                let route = routes[variant];
-                (
-                    vec![Board::new(7, (0, 0), route).oriented(step)],
-                    route.len(),
-                )
+            1 | 2 => {
+                let mazes = if level == 1 { MAZES } else { REPEAT_MAZES };
+                (vec![Board::from_rows(mazes[usize::from(step - 1)])], 12)
             }
             3 => {
                 let junction = 2 + variant;
@@ -268,16 +304,26 @@ impl ThinkingGame {
             }
         };
         let mut game = Self::from_boards(boards, budget, level, level >= 2, level >= 4);
-        if level == 1 && step % 4 == 0 {
-            let blocked = Direction::ALL
-                .into_iter()
-                .find(|&dir| {
-                    game.boards[0]
-                        .open(game.position, dir, game.has_key)
-                        .is_none()
-                })
-                .unwrap();
-            game.commands.push(Command::Move(blocked, 1));
+        if level < 3 {
+            let solution = game.find_solution().expect("the maze can be solved");
+            game.budget = solution.len();
+            if level == 1 && step.is_multiple_of(4) {
+                game.debug = true;
+                game.commands = solution;
+                // 1つめの デバッグは 1かしょ、そのあとは 2かしょ まちがえておく
+                let last = game.budget - 2;
+                let wrong = if step == 4 { vec![last] } else { vec![2, last] };
+                for index in wrong {
+                    let Command::Move(right, _) = game.commands[index] else {
+                        unreachable!("level 1 only moves")
+                    };
+                    let turned = Direction::ALL
+                        .into_iter()
+                        .position(|dir| dir == right)
+                        .map_or(0, |dir| (dir + 1) % 4);
+                    game.commands[index] = Command::Move(Direction::ALL[turned], 1);
+                }
+            }
         }
         game
     }
@@ -304,6 +350,7 @@ impl ThinkingGame {
             level,
             repeats,
             branches,
+            debug: false,
             boards,
             board_index: 0,
             preview: 0,
@@ -424,6 +471,14 @@ impl ThinkingGame {
                     "とびらを あけるには、先に カギを とる ひつようが あるよ。"
                 },
             ),
+            RunState::OutOfCommands if markers.is_none() && self.commands.len() == self.budget => (
+                PicoMood::Surprised,
+                if self.level == 1 {
+                    "めいれいを つかいきったよ。もっと みじかい みちが あるのかな？"
+                } else {
+                    "めいれいを つかいきったよ。まがる ところが もっと すくない みちは ある？"
+                },
+            ),
             RunState::OutOfCommands => (
                 PicoMood::Surprised,
                 "ゴールの まえで めいれいが なくなったよ。のこりの みちを かんがえよう。",
@@ -442,9 +497,14 @@ impl ThinkingGame {
                     (true, _, _) => {
                         "めいれいを ならべて たからばこへ。カギが あれば、先に とってね。"
                     }
-                    (_, _, 1) => "めいれいを ならべて ゴールへ。カギが あるときは、先に とってね。",
+                    (_, _, 1) if self.debug => {
+                        "ピコの めいれいが、どこか まちがっているよ。じっこうして みつけたら、めいれいを おして むきを なおそう。"
+                    }
+                    (_, _, 1) => {
+                        "めいれいの かずは ぎりぎり！ いちばん みじかい みちは どれ？ ◆カギが あれば、先に とろう。"
+                    }
                     (_, _, 2) => {
-                        "1マスずつだと めいれいが たりないよ。同じ むきは くりかえしで まとめよう。"
+                        "ちかい みちが いいとは かぎらないよ。まがる ところが すくない みちを さがして、まとめて すすもう。"
                     }
                     (_, _, 3) => {
                         "カギの ある えだ道へ よって とびらを あけよう。もどる めいれいも わすれずに！"
@@ -455,17 +515,26 @@ impl ThinkingGame {
                 },
             ),
         };
+        let workshop = markers.is_some();
         let cue = match self.state {
             RunState::Cleared => VoiceCue::Clear,
             RunState::Blocked => VoiceCue::Guide("maze.blocked"),
             RunState::KeyNeeded if markers.is_some() => VoiceCue::Guide("treasure.key"),
             RunState::KeyNeeded => VoiceCue::Guide("maze.need_key"),
+            RunState::OutOfCommands if !workshop && self.commands.len() == self.budget => {
+                VoiceCue::Guide(if self.level == 1 {
+                    "maze.spent"
+                } else {
+                    "maze.spent_turns"
+                })
+            }
             RunState::OutOfCommands => VoiceCue::Guide("maze.short"),
             RunState::Running if self.board_index == 1 => VoiceCue::Guide("maze.second"),
             _ => VoiceCue::Guide(match (markers.is_some(), self.boards.len(), self.level) {
                 (true, 2, _) => "treasure.two",
                 (true, _, _) if short_challenge => "treasure.short",
                 (true, _, _) => "treasure.play",
+                (_, _, 1) if self.debug => "maze.debug",
                 (_, _, 1) => "maze.begin",
                 (_, _, 2) => "maze.repeat",
                 (_, _, 3) => "maze.key",
@@ -473,7 +542,6 @@ impl ThinkingGame {
             }),
         };
         draw_pico_guide(ui, mood, text, voice, cue);
-        let workshop = markers.is_some();
         if ui.available_width() >= 740.0 {
             ui.columns(2, |columns| {
                 self.program(&mut columns[0], workshop);
@@ -575,11 +643,14 @@ impl ThinkingGame {
             });
             if self.commands.is_empty() {
                 ui.colored_label(MUTED, "めいれいを おすと、ここに たてに ならぶよ。");
+            } else if !running {
+                ui.colored_label(MUTED, "ならべた めいれいの もじを おすと、むきが かわるよ。");
             }
             if running && ui.button("とめる").clicked() {
                 self.state = RunState::Ready;
             }
             let mut edit = None;
+            let mut turned = None;
             for (index, command) in self.commands.iter().enumerate() {
                 ui.push_id(index, |ui| {
                     let active = self.exec_index == index
@@ -591,12 +662,16 @@ impl ThinkingGame {
                         active,
                         !running,
                         |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(command.label()).strong().color(INK),
-                                )
-                                .wrap(),
-                            );
+                            let text = egui::RichText::new(command.label()).strong().color(INK);
+                            let label = egui::Label::new(text).wrap();
+                            // 1マスの めいれいは、おすと むきが かわる
+                            let turnable = !running && matches!(command, Command::Move(_, _));
+                            let label = if turnable { label.sense(egui::Sense::click()) } else { label };
+                            if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                && turnable
+                            {
+                                turned = Some(index);
+                            }
                         },
                     );
                     match action {
@@ -605,6 +680,18 @@ impl ThinkingGame {
                         None => {}
                     }
                 });
+            }
+            if let Some(index) = turned
+                && let Command::Move(direction, count) = self.commands[index]
+            {
+                let next = Direction::ALL
+                    .into_iter()
+                    .cycle()
+                    .skip_while(|&other| other != direction)
+                    .nth(1)
+                    .unwrap_or(direction);
+                self.commands[index] = Command::Move(next, count);
+                self.state = RunState::Ready;
             }
             if let Some((index, earlier)) = edit {
                 if earlier {
@@ -832,6 +919,49 @@ mod tests {
                 }
                 assert_eq!(game.state, RunState::Cleared, "level {level}, step {step}");
             }
+        }
+    }
+
+    fn run(game: &mut ThinkingGame) -> RunState {
+        game.reset_board(0);
+        game.state = RunState::Running;
+        for _ in 0..120 {
+            if game.state == RunState::Running {
+                game.advance();
+            }
+        }
+        game.state
+    }
+
+    #[test]
+    fn the_early_mazes_need_a_choice_of_route() {
+        for (step, (maze, repeat)) in (1..).zip(MAZES.iter().zip(REPEAT_MAZES)) {
+            for rows in [maze, &repeat] {
+                assert!(rows.iter().all(|row| row.len() == rows.len()));
+                let board = Board::from_rows(rows);
+                let ways = |cell: Cell| {
+                    let open = |dir: &&Direction| board.open(cell, **dir, true).is_some();
+                    Direction::ALL.iter().filter(open).count()
+                };
+                let forks = board.path.iter().filter(|&&cell| ways(cell) > 2).count();
+                assert!(forks >= 3, "step {step}");
+            }
+            // 近道を 1マスずつ すすむと、めいれいの かずが たりない
+            let mut game = ThinkingGame::for_stage(2, step);
+            let budget = game.budget;
+            game.repeats = false;
+            game.budget = 49;
+            assert!(game.find_solution().unwrap().len() > budget);
+        }
+    }
+
+    #[test]
+    fn debugging_stages_start_with_a_program_that_fails() {
+        for step in [4, 8, 12] {
+            let mut game = ThinkingGame::for_stage(1, step);
+            assert_eq!(game.commands.len(), game.budget);
+            assert_ne!(run(&mut game), RunState::Cleared, "step {step}");
+            assert!(game.exec_index > 1, "step {step} fails too early");
         }
     }
 }
