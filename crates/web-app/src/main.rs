@@ -2,11 +2,13 @@ mod adventure;
 mod audio;
 mod block_editor;
 mod data_lab;
+mod device_lab;
 mod graph_studio;
 mod info_design;
 mod minigames;
 mod rewards;
 mod scratch_intro;
+mod scratch_puzzle;
 mod storage;
 mod theme;
 mod thinking;
@@ -16,18 +18,19 @@ use adventure::{AdventureArt, AdventureMap, MapAction, MapDestination, MapStart,
 use audio::{VoiceCue, VoicePlayer};
 
 use block_editor::BlockEditorState;
-use curriculum::{Domain, LessonMeta, all_lessons, check_scratch_mission, scratch_missions};
+use curriculum::{Domain, LessonMeta, all_lessons, first_puzzles};
 use eframe::egui;
 use info_design::InfoDesignGame;
-use minigames::{DeviceDataGame, MoralSecurityGame};
+use device_lab::DeviceDataGame;
+use minigames::MoralSecurityGame;
 use rewards::{Reward, RewardDestination, TreasureAlbum};
-use scratch_ast::{HatBlock, ProjectDef, Script, Stmt};
+use scratch_ast::{ProjectDef, Stmt};
 use scratch_intro::{ScratchDraft, ScratchPlayback};
+use scratch_puzzle::ScratchPuzzle;
 use scratch_vm::ScratchVm;
 use std::sync::Arc;
 use theme::{
-    ConfettiSystem, INK, MUTED, PicoMood, apply_storybook_theme, centered, draw_pico_guide, pill_button,
-    section_title, voice_button,
+    ConfettiSystem, INK, MUTED, apply_storybook_theme, centered,
 };
 use thinking::ThinkingGame;
 use workshop::{IntroAction, Workshop, WorkshopBonus, WorkshopGame, WorkshopRoute};
@@ -107,6 +110,9 @@ fn main() {
 
 const PICO_BYTES: &[u8] = include_bytes!("../../../assets/images/pico_normal.jpg");
 const BG_GRASSLAND_BYTES: &[u8] = include_bytes!("../../../assets/images/bg_grassland.jpg");
+const KEY_BYTES: &[u8] = include_bytes!("../../../assets/images/workshop_treasure_key.png");
+const CHEST_BYTES: &[u8] =
+    include_bytes!("../../../assets/images/workshop_treasure_chest.png");
 const BG_FOREST_BYTES: &[u8] = include_bytes!("../../../assets/images/bg_forest.jpg");
 
 struct GameTextures {
@@ -114,6 +120,8 @@ struct GameTextures {
     pico: egui::TextureHandle,
     bg_grassland: egui::TextureHandle,
     bg_forest: egui::TextureHandle,
+    key: egui::TextureHandle,
+    chest: egui::TextureHandle,
 }
 
 fn decode_texture(
@@ -150,14 +158,12 @@ enum Screen {
 enum ScratchTab {
     Palette,
     Program,
-    Stage,
 }
 
 impl ScratchTab {
-    const OPTIONS: [(Self, &'static str); 3] = [
+    const OPTIONS: [(Self, &'static str); 2] = [
         (Self::Palette, "1 えらぶ"),
         (Self::Program, "2 ならべる"),
-        (Self::Stage, "3 うごかす"),
     ];
 }
 
@@ -181,12 +187,12 @@ struct AppState {
     blocks: Vec<Stmt>,
     draft: ScratchDraft,
     scratch_playback: ScratchPlayback,
+    puzzle: ScratchPuzzle,
     editor: BlockEditorState,
     scratch_tab: ScratchTab,
     vm: ScratchVm,
     is_playing: bool,
     mission_cleared: bool,
-    alternate_failed: bool,
     show_hint: bool,
     show_celebration: bool,
     awarded_stamp: Option<Stage>,
@@ -227,12 +233,12 @@ impl AppState {
             blocks: Vec::new(),
             draft: ScratchDraft::default(),
             scratch_playback: ScratchPlayback::default(),
+            puzzle: ScratchPuzzle::default(),
             editor: BlockEditorState::default(),
             scratch_tab: ScratchTab::Palette,
             vm,
             is_playing: false,
             mission_cleared: false,
-            alternate_failed: false,
             show_hint: false,
             show_celebration: false,
             awarded_stamp: None,
@@ -250,41 +256,34 @@ impl AppState {
                 pico: decode_texture(ctx, "pico", PICO_BYTES, true),
                 bg_grassland: decode_texture(ctx, "bg_grassland", BG_GRASSLAND_BYTES, false),
                 bg_forest: decode_texture(ctx, "bg_forest", BG_FOREST_BYTES, false),
+                key: decode_texture(ctx, "puzzle_key", KEY_BYTES, false),
+                chest: decode_texture(ctx, "puzzle_chest", CHEST_BYTES, false),
             });
         }
     }
 
-    fn rebuild_and_start_vm(&mut self, Stage(_, level, step): Stage) {
-        let proj = if level >= 2 {
-            scratch_missions::project(level, step, &self.blocks)
+    fn rebuild_and_start_vm(&mut self, stage: Stage) {
+        if stage.beginner_scratch() {
+            self.vm = ScratchVm::from_project(&first_puzzles::project(stage.2, &self.blocks));
         } else {
-            let mut proj = ProjectDef::default();
-            proj.sprites[0].scripts.push(Script {
-                hat: HatBlock::WhenFlagClicked,
-                body: self.blocks.clone(),
-            });
-            proj
-        };
-        self.vm = ScratchVm::from_project(&proj);
-        self.scratch_playback = ScratchPlayback::default();
+            self.load_puzzle_vm(true);
+        }
+        self.scratch_playback = ScratchPlayback::new(stage);
         self.vm.start_green_flag();
         self.is_playing = true;
         self.mission_cleared = false;
-        self.alternate_failed = false;
         self.awarded_stamp = None;
     }
 
-    fn reset_vm(&mut self, Stage(_, level, step): Stage) {
-        let proj = if level >= 2 {
-            scratch_missions::project(level, step, &[])
+    fn reset_vm(&mut self, stage: Stage) {
+        if stage.beginner_scratch() {
+            self.vm = ScratchVm::from_project(&first_puzzles::project(stage.2, &[]));
         } else {
-            ProjectDef::default()
-        };
-        self.vm = ScratchVm::from_project(&proj);
-        self.scratch_playback = ScratchPlayback::default();
+            self.load_puzzle_vm(false);
+        }
+        self.scratch_playback = ScratchPlayback::new(stage);
         self.is_playing = false;
         self.mission_cleared = false;
-        self.alternate_failed = false;
         self.awarded_stamp = None;
     }
 }
@@ -413,10 +412,9 @@ impl AppState {
         match domain {
             Domain::ScratchLesson => {
                 let (blocks, draft) = ScratchDraft::load(stage);
-                self.editor = BlockEditorState::for_draft(&blocks);
                 self.blocks = blocks;
                 self.draft = draft;
-                self.scratch_tab = ScratchTab::Palette;
+                self.open_puzzle(stage);
                 self.reset_vm(stage);
             }
             Domain::ComputationalThinking => {
@@ -435,35 +433,6 @@ impl AppState {
         self.screen = Screen::Lesson(stage);
     }
 
-    fn check_scratch_clear(&mut self, ctx: &egui::Context, stage: Stage) {
-        if !self.mission_cleared
-            && check_scratch_mission(stage.1, stage.2, &self.vm)
-                .is_some_and(|mission| mission.cleared)
-        {
-            if stage.1 == 4 {
-                let passed = scratch_missions::alternate_vm(stage.2, &self.vm).is_some_and(
-                    |mut alternate| {
-                        for _ in 0..120 {
-                            if !alternate.is_running() {
-                                break;
-                            }
-                            alternate.step_frame(1.0 / 30.0);
-                        }
-                        check_scratch_mission(stage.1, stage.2, &alternate)
-                            .is_some_and(|mission| mission.cleared)
-                    },
-                );
-                if !passed {
-                    self.alternate_failed = true;
-                    ctx.request_repaint();
-                    return;
-                }
-            }
-            self.mission_cleared = true;
-            self.record_clear(ctx, stage);
-        }
-    }
-
     fn record_clear(&mut self, ctx: &egui::Context, stage: Stage) {
         if self.cleared_steps.insert(stage) {
             if adventure::level_complete(&self.cleared_steps, stage) {
@@ -473,7 +442,7 @@ impl AppState {
             self.album.award_from_progress(&self.cleared_steps);
             self.confetti.burst(ctx.screen_rect().center());
             self.voice
-                .guide(if matches!(stage, Stage(Domain::ScratchLesson, 4, _)) {
+                .guide(if stage.0 == Domain::ScratchLesson && self.puzzle.many_inputs() {
                     VoiceCue::Guide("scratch.pass_two")
                 } else {
                     VoiceCue::Clear
@@ -754,7 +723,7 @@ impl AppState {
                                 self.thinking_game.ui(ui, &mut self.voice)
                             }
                             Domain::InfoDesign => {
-                                self.info_design_game.ui(ui, level, step, &mut self.voice)
+                                self.info_design_game.ui(ui, &mut self.voice)
                             }
                             Domain::DeviceAndData => self.device_data_game.ui(ui, &mut self.voice),
                             Domain::MoralAndSecurity => {
@@ -798,316 +767,19 @@ impl AppState {
         }
     }
 
-    fn render_scratch_studio(&mut self, ctx: &egui::Context, stage: Stage) {
-        let Stage(_, level, step) = stage;
-        egui::TopBottomPanel::top("mission_bar")
-            .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(8)))
-            .show(ctx, |ui| {
-                let status = check_scratch_mission(level, step, &self.vm);
-                let mission_text = status
-                    .as_ref()
-                    .map(|s| s.description)
-                    .unwrap_or("ブロックを つなげて ピコを うごかしてみよう！");
-                let hint_text = status
-                    .as_ref()
-                    .map(|s| s.hint)
-                    .unwrap_or("ヒント：すきな ブロックを つなげて スタートをおそう！");
-                let (mood, guide_msg, cue) = if self.mission_cleared && level == 4 {
-                    (PicoMood::Happy, "2つの 入力で テストに 合格したよ！", VoiceCue::Guide("scratch.pass_two"))
-                } else if self.mission_cleared {
-                    (PicoMood::Happy, "やったね！ ピコの ミッション クリア！", VoiceCue::Clear)
-                } else if self.show_hint {
-                    (PicoMood::Normal, hint_text, VoiceCue::Stage("scratch.hint", level, step))
-                } else if self.alternate_failed {
-                    (PicoMood::Surprised, "画面の 入力では せいかい！ ちがう 入力では うまく いかなかったよ。もう 一方の 中身も たしかめよう。", VoiceCue::Guide("scratch.alternate_failed"))
-                } else if self.vm.executed_steps > 0 && !self.vm.is_running() {
-                    (PicoMood::Normal, "おだいと ピコの うごきを くらべよう。「ヒントを みる」も おせるよ。", VoiceCue::Guide("scratch.retry"))
-                } else {
-                    (PicoMood::Normal, mission_text, VoiceCue::Stage("scratch.task", level, step))
-                };
-                draw_pico_guide(ui, mood, guide_msg, &mut self.voice, cue);
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(if self.show_hint {
-                            "おだいに もどす"
-                        } else {
-                            "ヒントを みる"
-                        })
-                        .clicked()
-                    {
-                        self.show_hint = !self.show_hint;
-                    }
-                    voice_button(ui, &mut self.voice, VoiceCue::ScratchControls, "そうさを きく");
-                });
-            });
-
-        if ctx.screen_rect().width() < 870.0 {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (tab, label) in ScratchTab::OPTIONS {
-                        ui.selectable_value(&mut self.scratch_tab, tab, label);
-                    }
-                });
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt((stage, self.scratch_tab))
-                    .show(ui, |ui| match self.scratch_tab {
-                        ScratchTab::Palette => self.editor.show_palette(
-                            ui,
-                            &mut self.blocks,
-                            self.hiragana_mode,
-                            level,
-                            false,
-                        ),
-                        ScratchTab::Program => self.render_scratch_workspace(ui),
-                        ScratchTab::Stage => self.render_scratch_stage(ui, ctx, stage),
-                    });
-            });
-            return;
-        }
-
-        let side_frame =
-            egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::same(8));
-        egui::SidePanel::left("palette_panel")
-            .frame(side_frame)
-            .default_width(250.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.editor
-                        .show_palette(ui, &mut self.blocks, self.hiragana_mode, level, true);
-                });
-            });
-        let stage_width = (ctx.screen_rect().width() * 0.35).clamp(265.0, 420.0);
-        egui::SidePanel::right("stage_panel")
-            .frame(side_frame)
-            .default_width(stage_width)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .show(ui, |ui| self.render_scratch_stage(ui, ctx, stage));
-            });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.render_scratch_workspace(ui));
-        });
-    }
-
-    fn render_scratch_workspace(&mut self, ui: &mut egui::Ui) {
-        section_title(ui, 2, "たてに ならべる");
-        ui.horizontal_wrapped(|ui| {
-            self.scratch_undo_button(ui);
-            self.editor.workspace_actions(ui, &mut self.blocks);
-        });
-        self.editor.show_workspace(
-            ui,
-            &mut self.blocks,
-            self.vm.active_block_id.as_deref(),
-            self.hiragana_mode,
-        );
-    }
-
-    fn render_scratch_stage(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, stage: Stage) {
-        section_title(ui, 3, "うごかす");
-        ui.horizontal_wrapped(|ui| {
-            if pill_button(ui, "▶ スタート", egui::Color32::from_rgb(38, 184, 124)).clicked()
-            {
-                self.rebuild_and_start_vm(stage);
-            }
-            if pill_button(ui, "⏭ 1つずつ", egui::Color32::from_rgb(232, 240, 233)).clicked()
-            {
-                if !self.vm.is_running() {
-                    self.rebuild_and_start_vm(stage);
-                    self.is_playing = false;
-                }
-                self.vm.step_single_instruction();
-                self.check_scratch_clear(ctx, stage);
-            }
-            if pill_button(ui, "■ リセット", egui::Color32::from_rgb(232, 240, 233)).clicked() {
-                self.reset_vm(stage);
-            }
-        });
-        self.render_scratch_scene(ui, ctx, stage);
-    }
-
-    fn render_scratch_scene(&self, ui: &mut egui::Ui, ctx: &egui::Context, stage: Stage) {
-        let Stage(_, level, step) = stage;
-        let width = ui.available_width().min(400.0);
-        let scale = width / 400.0;
-        let height = if stage.beginner_scratch() {
-            (width * 0.47).max(128.0)
-        } else {
-            width * 0.75
-        };
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        let painter = ui.painter_at(rect);
-
-        // 背景描画（生成したリッチな背景画像を使用）
-        if let Some(ref tex) = self.textures {
-            let bg_tex = match self.vm.backdrop.as_str() {
-                "もり" => &tex.bg_forest,
-                _ => &tex.bg_grassland,
-            };
-            let source = bg_tex.size_vec2();
-            let fit = (rect.width() / source.x).max(rect.height() / source.y);
-            let uv =
-                egui::Rect::from_center_size(egui::pos2(0.5, 0.5), rect.size() / (source * fit));
-            painter.image(bg_tex.id(), rect, uv, egui::Color32::WHITE);
-        } else {
+    fn paint_backdrop(&self, painter: &egui::Painter, rect: egui::Rect, forest: bool) {
+        let Some(textures) = &self.textures else {
             painter.rect_filled(rect, 6.0, egui::Color32::from_rgb(230, 245, 255));
-        }
-        painter.rect_stroke(
-            rect,
-            6.0,
-            egui::Stroke::new(2.0, egui::Color32::GRAY),
-            egui::StrokeKind::Inside,
-        );
-
-        // 原点 (0, 0) をステージ中央にマッピング
-        let to_screen = |sx: f64, sy: f64| -> egui::Pos2 {
-            egui::pos2(
-                rect.center().x + (sx as f32) * 0.8 * scale,
-                rect.center().y - (sy as f32) * 0.8 * scale,
-            )
+            return;
         };
-
-        // ステップ4の目標座標マーカー（脈打つ★ゴール）
-        if level == 1 && step == 4 {
-            let t = ctx.input(|i| i.time) as f32;
-            let pulse = (18.0 + (t * 5.0).sin() * 4.0) * scale;
-            let goal_pos = to_screen(100.0, 50.0);
-            painter.circle_filled(
-                goal_pos,
-                pulse,
-                egui::Color32::from_rgba_unmultiplied(255, 220, 40, 140),
-            );
-            painter.circle_stroke(
-                goal_pos,
-                pulse,
-                egui::Stroke::new(2.5, egui::Color32::from_rgb(245, 165, 0)),
-            );
-            painter.text(
-                goal_pos,
-                egui::Align2::CENTER_CENTER,
-                "★ゴール",
-                egui::FontId::proportional(13.0),
-                egui::Color32::from_rgb(160, 80, 0),
-            );
-            ctx.request_repaint();
-        }
-
-        // ペン描画
-        for stroke in &self.vm.pen_strokes {
-            painter.line_segment(
-                [
-                    to_screen(stroke.x1, stroke.y1),
-                    to_screen(stroke.x2, stroke.y2),
-                ],
-                egui::Stroke::new(
-                    3.0,
-                    egui::Color32::from_rgb(stroke.color[0], stroke.color[1], stroke.color[2]),
-                ),
-            );
-        }
-
-        // スプライト描画（生成したピコの立ち絵を使用）
-        for (index, sp) in self.vm.sprites.iter().enumerate() {
-            if !sp.visible {
-                continue;
-            }
-            let (x, y, direction) = if index == 0 && stage.beginner_scratch() {
-                self.scratch_playback.pose(ctx, (sp.x, sp.y, sp.direction))
-            } else {
-                (sp.x, sp.y, sp.direction)
-            };
-            let pos = to_screen(x, y);
-            let half = if stage.beginner_scratch() { 36.0 } else { 34.0 }
-                * scale
-                * (sp.size as f32 / 100.0);
-            let sp_rect = egui::Rect::from_center_size(pos, egui::vec2(half * 2.0, half * 2.0));
-            if let Some(ref tex) = self.textures {
-                let tint = if sp.current_costume % 2 == 0 {
-                    egui::Color32::WHITE
-                } else {
-                    egui::Color32::from_rgb(200, 240, 255)
-                };
-                painter.image(
-                    tex.pico.id(),
-                    sp_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    tint,
-                );
-            } else {
-                painter.circle_filled(pos, half * 0.5, egui::Color32::from_rgb(255, 165, 0));
-            }
-
-            // 向きインジケータ
-            let rad = (90.0 - direction).to_radians() as f32;
-            let tip = egui::pos2(
-                pos.x + rad.cos() * (half + 8.0),
-                pos.y - rad.sin() * (half + 8.0),
-            );
-            painter.circle_filled(tip, 4.0, egui::Color32::from_rgb(255, 90, 40));
-
-            if let Some(ref msg) = sp.speech {
-                let bubble_pos = egui::pos2(pos.x, pos.y - half - 22.0);
-                let bubble_rect = egui::Rect::from_center_size(bubble_pos, egui::vec2(120.0, 30.0));
-                painter.rect_filled(bubble_rect, 10.0, egui::Color32::WHITE);
-                painter.rect_stroke(
-                    bubble_rect,
-                    10.0,
-                    egui::Stroke::new(2.0, egui::Color32::from_rgb(56, 148, 255)),
-                    egui::StrokeKind::Inside,
-                );
-                painter.text(
-                    bubble_rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    msg,
-                    egui::FontId::proportional(14.0),
-                    egui::Color32::from_rgb(30, 40, 60),
-                );
-            }
-        }
-
-        ui.add_space(6.0);
-        if (!stage.beginner_scratch() || step == 4)
-            && let Some(sp) = self.vm.sprites.first()
-        {
-            ui.label(format!(
-                "ピコ: x={:.0}, y={:.0}, むき={:.0}ど, はいけい={}",
-                sp.x, sp.y, sp.direction, self.vm.backdrop
-            ));
-        }
-        if level >= 2 {
-            let input = self
-                .vm
-                .global_vars
-                .get(scratch_missions::INPUT)
-                .map(|value| value.to_string_val())
-                .unwrap_or_default();
-            let score = self
-                .vm
-                .global_vars
-                .get(scratch_missions::SCORE)
-                .map(|value| value.to_string_val())
-                .unwrap_or_default();
-            ui.strong(format!("入力 {input}　スコア {score}"));
-            if let Some(values) = self.vm.lists.get(scratch_missions::LOG) {
-                if !values.is_empty() {
-                    let shown = values
-                        .iter()
-                        .take(12)
-                        .map(|value| value.to_string_val())
-                        .collect::<Vec<_>>();
-                    let extra = if values.len() > shown.len() {
-                        " …"
-                    } else {
-                        ""
-                    };
-                    ui.label(format!(
-                        "きろく（{}件） {}{extra}",
-                        values.len(),
-                        shown.join("・")
-                    ));
-                }
-            }
-        }
+        let texture = if forest {
+            &textures.bg_forest
+        } else {
+            &textures.bg_grassland
+        };
+        let source = texture.size_vec2();
+        let fit = (rect.width() / source.x).max(rect.height() / source.y);
+        let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), rect.size() / (source * fit));
+        painter.image(texture.id(), rect, uv, egui::Color32::WHITE);
     }
 }

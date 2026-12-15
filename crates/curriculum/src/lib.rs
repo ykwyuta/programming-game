@@ -1,4 +1,4 @@
-use scratch_vm::ScratchVm;
+pub mod first_puzzles;
 pub mod scratch_missions;
 use serde::{Deserialize, Serialize};
 
@@ -172,8 +172,8 @@ pub fn all_lessons() -> Vec<LessonMeta> {
 
 fn lesson_title(domain: Domain, level: u8, step: u8) -> &'static str {
     if domain == Domain::ScratchLesson {
-        if let Some(title) = scratch_missions::advanced_title(level, step) {
-            return title;
+        if let Some(mission) = scratch_missions::mission(level, step) {
+            return mission.title;
         }
     }
     let index = usize::from(step - 1);
@@ -183,42 +183,34 @@ fn lesson_title(domain: Domain, level: u8, step: u8) -> &'static str {
             "はいけいと コスチューム",
             "くりかえして うごく",
             "ざひょうの ゴール",
-            "ピコの クローン",
-            "あいさつして うごく",
-            "ゴールで あいさつ",
-            "ペンで 線を かく",
-            "まがって 線を かく",
-            "森で クローンと あいさつ",
-            "くりかえして 長い 線",
-            "森の ゴールで あいさつ",
         ][index],
         Domain::ComputationalThinking => [
             [
-                "最初の いっぽ",
-                "カギを とって ゴール",
-                "カギまでの みち",
-                "バグを なおす",
-                "まがり道を よむ",
-                "カギと まがり道",
-                "道を つなぐ",
-                "かべを よける デバッグ",
-                "長い みちじゅん",
-                "カギへの 遠まわり",
-                "めいれいを ならべかえる",
-                "長い みちの デバッグ",
+                "いちばん みじかい みち",
+                "カギは どっち？",
+                "ちかみちを さがせ",
+                "まちがいを なおす",
+                "ひろい めいろ",
+                "カギへの より道",
+                "ぐるりと まわる",
+                "2つの まちがい",
+                "12この めいれい",
+                "いきどまりに ちゅうい",
+                "とおい カギ",
+                "めいろの しゅうり",
             ],
             [
-                "はじめての くりかえし",
-                "同じ むきを まとめる",
+                "まとめて すすもう",
+                "まがるのは 2かいだけ",
                 "4ブロックで ゴール",
-                "まとめ方を ためす",
-                "長い コースを 短い 命令に",
-                "くりかえしを 組み合わせる",
+                "まっすぐな みちを さがす",
+                "ちかみちは わな？",
                 "5ブロックで ゴール",
-                "余分な 命令を 減らす",
-                "折り返しの くりかえし",
-                "道の 長さを 数える",
-                "6ブロックの めいれい",
+                "ながい ちょくせん",
+                "まがる かずを かぞえる",
+                "カギも とって 5ブロック",
+                "カギから どう まがる？",
+                "6ブロックの めいろ",
                 "くりかえしの まとめ",
             ],
             [
@@ -252,32 +244,32 @@ fn lesson_title(domain: Domain, level: u8, step: u8) -> &'static str {
         ][usize::from(level - 1)][index],
         Domain::InfoDesign => [
             [
-                "くだもの市場の 棒グラフ",
-                "港の 乗り物を 分ける",
-                "天気を 数える",
-                "浜辺の 宝もの",
-                "借りられた 本を 比べる",
-                "工房の 材料を 分ける",
-                "お祭りの アンケート",
-                "生き物の すみか",
-                "体験したい スポーツ",
-                "お昼の 注文を 集計",
-                "花の 色を 数える",
-                "公園の 遊び方",
+                "いろいろ いちば",
+                "みなとの のりもの",
+                "おてんき にっき",
+                "こうさくの どうぐ",
+                "としょかんの おたより",
+                "みのまわりの かたち",
+                "ふせた カードの ひみつ",
+                "あしの かず たんけん",
+                "ボールの ひみつ",
+                "おひるの ちゅうもん",
+                "きせつの アルバム",
+                "こうえんの さいごの なぞ",
             ],
             [
-                "1つの 印が 1つの 記録",
-                "少ない しゅるいを さがす",
-                "絵グラフで くらべる",
-                "印の 数を かぞえる",
-                "絵グラフを よみとく",
-                "なかまの 数を 比べる",
-                "2つの なかまの 差",
-                "あと いくつで 同じ？",
-                "数の 差を つたえる",
-                "印を ならべて 差を よむ",
-                "絵グラフの くらべ方",
-                "絵グラフの まとめ",
+                "くだものかごの なぞ",
+                "さかなつりの なぞ",
+                "ぼうしやさんの なぞ",
+                "もりの とりの なぞ",
+                "ほんだなの なぞ",
+                "おもちゃばこの なぞ",
+                "かいがらの なぞ",
+                "パンやさんの なぞ",
+                "ばいばいの なぞ",
+                "おかしの なぞ",
+                "ほしぞらの なぞ",
+                "さいごの おおなぞ",
             ],
             [
                 "図書室の 折れ線",
@@ -310,32 +302,32 @@ fn lesson_title(domain: Domain, level: u8, step: u8) -> &'static str {
         ][usize::from(level - 1)][index],
         Domain::DeviceAndData => [
             [
-                "パソコンの 電源を 入れる",
-                "カメラの つかい方",
-                "ピコに カメラを あわせる",
-                "カメラを ズームする",
-                "ペイント工房の つかい方",
-                "線を ひく",
-                "色を ぬる",
-                "スタンプを つかう",
-                "線の 太さを かえる",
-                "いろいろな 色で かく",
-                "えを なおす",
-                "作品を 仕上げる",
+                "パソコンが つかない！",
+                "ふたりを いっしょに",
+                "ごみばこを かくそう",
+                "ピコを おおきく",
+                "2本の 線",
+                "どっちが うえ？",
+                "3本の かさねぬり",
+                "まんなかを とおる 線",
+                "かどの ひみつ",
+                "いげたの もよう",
+                "5本の おりもの",
+                "ピコの ひみつきち",
             ],
             [
-                "ファイルを 分ける",
-                "かくちょうしを よむ",
-                "フォルダに まとめる",
-                "ファイルを 見つけやすく",
-                "動画の 場面を ならべる",
-                "最初の 場面を えらぶ",
-                "まんなかの 場面を つなぐ",
-                "さいごまで 再生する",
-                "場面の 順を 考える",
-                "クリップを つなげる",
-                "並べた 動画を 確かめる",
-                "動画の まとめ",
+                "なまえに だまされないで",
+                "フォルダの きまり",
+                "べつの わけかた",
+                "いちばん あたらしいのは？",
+                "とけた こおり",
+                "あさがおの せいちょう",
+                "としょかんへの みち",
+                "おめんの つくりかた",
+                "きえた ケーキ",
+                "あめの あとさき",
+                "じっけんの はっぴょう",
+                "おにぎり どうが",
             ],
             [
                 "測った 数を はんいで 数える",
@@ -427,97 +419,9 @@ fn lesson_title(domain: Domain, level: u8, step: u8) -> &'static str {
     }
 }
 
-/// Scratchレッスン用ミッション情報（お題・ヒント・クリア判定）
-pub struct ScratchMissionStatus {
-    pub description: &'static str,
-    pub hint: &'static str,
-    pub cleared: bool,
-}
-
-/// Scratchレッスン用ミッションのクリア判定（レベル1全12ステップ＋レベル2〜4対応）
-pub fn check_scratch_mission(level: u8, step: u8, vm: &ScratchVm) -> Option<ScratchMissionStatus> {
-    if level > 1 {
-        return scratch_missions::status(level, step, vm);
-    }
-    let sp = vm.sprites.first()?;
-    let (description, hint, cleared) = match (level, step) {
-        (1, 1) => (
-            "ピコの むきを かえて、べつの むきへ うごかそう！",
-            "ヒント：「みぎに 90ど まわす」の つぎに「10ぽ うごかす」を つなげてみよう！",
-            (sp.direction - 90.0).abs() > 1.0 && (sp.x.abs() + sp.y.abs()) > 5.0,
-        ),
-        (1, 2) => (
-            "はいけい を「もり」にかえて、コスチュームも かえてみよう！",
-            "ヒント：「はいけいを『もり』にする」と「つぎの コスチューム」を つなげよう！",
-            sp.current_costume != 0 && vm.backdrop == "もり",
-        ),
-        (1, 3) => (
-            "くりかえしを つかって、ピコを 40ぽ いじょう うごかそう！",
-            "ヒント：「4かい くりかえす」ブロックを つなげて スタートをおそう！",
-            sp.x.hypot(sp.y) >= 39.0 && vm.executed_steps >= 4,
-        ),
-        (1, 4) => (
-            "ピコを x:100, y:50 の ★ゴール へ いどうさせよう！",
-            "ヒント：「x:100, y:50 へいく」ブロックを つなげて スタートをおそう！",
-            (sp.x - 100.0).abs() < 5.0 && (sp.y - 50.0).abs() < 5.0,
-        ),
-        (1, 5) => (
-            "ピコの クローン（ぶんしん）を つくって 2ひき いじょうに しよう！",
-            "ヒント：「じぶんの クローンをつくる」ブロックを つなげて スタートをおそう！",
-            vm.clone_count >= 1,
-        ),
-        (1, 6) => (
-            "ピコに「こんにちは！」と あいさつさせてから うごかそう！",
-            "ヒント：「『こんにちは！』という」と「10ぽ うごかす」を つなげよう！",
-            sp.speech.is_some() && sp.x.hypot(sp.y) >= 5.0,
-        ),
-        (1, 7) => (
-            "x:100, y:50 へ いどうしてから「こんにちは！」と いおう！",
-            "ヒント：「x:100, y:50 へいく」と「『こんにちは！』という」を つなげよう！",
-            (sp.x - 100.0).abs() < 5.0 && (sp.y - 50.0).abs() < 5.0 && sp.speech.is_some(),
-        ),
-        (1, 8) => (
-            "ペンをおろして、ピコが うごいた あとに せんを かこう！",
-            "ヒント：「ペンをおろす」の あとに「10ぽ うごかす」や「4かい くりかえす」を つなげよう！",
-            !vm.pen_strokes.is_empty(),
-        ),
-        (1, 9) => (
-            "ペンをおろして、まがりながら Lじ の せんを かこう！",
-            "ヒント：「ペンをおろす」→「4かい くりかえす」→「みぎに90ど」→「4かい くりかえす」を つなげよう！",
-            vm.pen_strokes.len() >= 2 && (sp.direction - 90.0).abs() > 1.0,
-        ),
-        (1, 10) => (
-            "もりの はいけいで クローンを つくって「こんにちは！」と いおう！",
-            "ヒント：「はいけいを『もり』にする」「じぶんの クローンをつくる」「『こんにちは！』という」を つなげよう！",
-            vm.backdrop == "もり" && vm.clone_count >= 1 && sp.speech.is_some(),
-        ),
-        (1, 11) => (
-            "ふくしゅう1：ペンをおろして、くりかえしで 40ぽ いじょう せんを かこう！",
-            "ヒント：「ペンをおろす」の あとに「4かい くりかえす」を つなげてみよう！",
-            !vm.pen_strokes.is_empty() && sp.x.hypot(sp.y) >= 39.0,
-        ),
-        (1, 12) => (
-            "ふくしゅう2：もりの はいけいで x:100, y:50 へ いき、コスチュームをかえて あいさつしよう！",
-            "ヒント：「はいけい」「x:100, y:50」「つぎのコスチューム」「『こんにちは！』」の 4つを つなげよう！",
-            vm.backdrop == "もり"
-                && (sp.x - 100.0).abs() < 5.0
-                && (sp.y - 50.0).abs() < 5.0
-                && sp.current_costume != 0
-                && sp.speech.is_some(),
-        ),
-        _ => return None,
-    };
-    Some(ScratchMissionStatus {
-        description,
-        hint,
-        cleared,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scratch_ast::{Expr, HatBlock, ProjectDef, Script, Stmt, StmtKind};
 
     #[test]
     fn test_all_240_lessons_present() {
@@ -535,170 +439,5 @@ mod tests {
         assert_eq!(to_kid_hiragana("条件分岐"), "じょうけん ぶんき");
         assert!(to_kid_hiragana("肖像権(写真撮影時の注意点)").contains("しょうぞうけん"));
         assert!(to_kid_hiragana("著作権の概念の理解").contains("ちょさくけん"));
-    }
-
-    fn run_script(body: Vec<Stmt>) -> ScratchVm {
-        let mut proj = ProjectDef::default();
-        proj.sprites[0].scripts.push(Script {
-            hat: HatBlock::WhenFlagClicked,
-            body,
-        });
-        let mut vm = ScratchVm::from_project(&proj);
-        vm.start_green_flag();
-        for _ in 0..30 {
-            vm.step_frame(1.0 / 30.0);
-        }
-        vm
-    }
-
-    #[test]
-    fn test_scratch_level1_all_12_steps_scenarios() {
-        let solutions: Vec<(u8, Vec<Stmt>)> = vec![
-            (
-                1,
-                vec![
-                    Stmt::new("1", StmtKind::TurnRight(Expr::num(90.0))),
-                    Stmt::new("2", StmtKind::MoveSteps(Expr::num(10.0))),
-                ],
-            ),
-            (
-                2,
-                vec![
-                    Stmt::new("1", StmtKind::SwitchBackdrop(Expr::text("もり"))),
-                    Stmt::new("2", StmtKind::NextCostume),
-                ],
-            ),
-            (
-                3,
-                vec![Stmt::new(
-                    "1",
-                    StmtKind::Repeat {
-                        times: Expr::num(4.0),
-                        body: vec![Stmt::new("2", StmtKind::MoveSteps(Expr::num(10.0)))],
-                    },
-                )],
-            ),
-            (
-                4,
-                vec![Stmt::new(
-                    "1",
-                    StmtKind::GoToXY {
-                        x: Expr::num(100.0),
-                        y: Expr::num(50.0),
-                    },
-                )],
-            ),
-            (5, vec![Stmt::new("1", StmtKind::CreateCloneOfSelf)]),
-            (
-                6,
-                vec![
-                    Stmt::new(
-                        "1",
-                        StmtKind::Say {
-                            message: Expr::text("こんにちは！"),
-                        },
-                    ),
-                    Stmt::new("2", StmtKind::MoveSteps(Expr::num(10.0))),
-                ],
-            ),
-            (
-                7,
-                vec![
-                    Stmt::new(
-                        "1",
-                        StmtKind::GoToXY {
-                            x: Expr::num(100.0),
-                            y: Expr::num(50.0),
-                        },
-                    ),
-                    Stmt::new(
-                        "2",
-                        StmtKind::Say {
-                            message: Expr::text("こんにちは！"),
-                        },
-                    ),
-                ],
-            ),
-            (
-                8,
-                vec![
-                    Stmt::new("1", StmtKind::PenDown),
-                    Stmt::new("2", StmtKind::MoveSteps(Expr::num(20.0))),
-                ],
-            ),
-            (
-                9,
-                vec![
-                    Stmt::new("1", StmtKind::PenDown),
-                    Stmt::new("2", StmtKind::MoveSteps(Expr::num(20.0))),
-                    Stmt::new("3", StmtKind::TurnRight(Expr::num(90.0))),
-                    Stmt::new("4", StmtKind::MoveSteps(Expr::num(20.0))),
-                ],
-            ),
-            (
-                10,
-                vec![
-                    Stmt::new("1", StmtKind::SwitchBackdrop(Expr::text("もり"))),
-                    Stmt::new("2", StmtKind::CreateCloneOfSelf),
-                    Stmt::new(
-                        "3",
-                        StmtKind::Say {
-                            message: Expr::text("こんにちは！"),
-                        },
-                    ),
-                ],
-            ),
-            (
-                11,
-                vec![
-                    Stmt::new("1", StmtKind::PenDown),
-                    Stmt::new(
-                        "2",
-                        StmtKind::Repeat {
-                            times: Expr::num(4.0),
-                            body: vec![Stmt::new("3", StmtKind::MoveSteps(Expr::num(10.0)))],
-                        },
-                    ),
-                ],
-            ),
-            (
-                12,
-                vec![
-                    Stmt::new("1", StmtKind::SwitchBackdrop(Expr::text("もり"))),
-                    Stmt::new(
-                        "2",
-                        StmtKind::GoToXY {
-                            x: Expr::num(100.0),
-                            y: Expr::num(50.0),
-                        },
-                    ),
-                    Stmt::new("3", StmtKind::NextCostume),
-                    Stmt::new(
-                        "4",
-                        StmtKind::Say {
-                            message: Expr::text("こんにちは！"),
-                        },
-                    ),
-                ],
-            ),
-        ];
-
-        for (step, body) in solutions {
-            // 初期状態では未クリアであること
-            let empty_vm = ScratchVm::from_project(&ProjectDef::default());
-            let initial = check_scratch_mission(1, step, &empty_vm).unwrap();
-            assert!(
-                !initial.cleared,
-                "Step {step} should not be cleared initially"
-            );
-
-            // 正解スクリプト実行後にクリアすること
-            let vm = run_script(body);
-            let after = check_scratch_mission(1, step, &vm).unwrap();
-            assert!(
-                after.cleared,
-                "Step {step} should be cleared by solution script"
-            );
-        }
     }
 }
