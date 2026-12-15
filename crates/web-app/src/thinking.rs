@@ -37,6 +37,15 @@ impl Direction {
         }
     }
 
+    fn delta(self) -> egui::Vec2 {
+        match self {
+            Self::Right => egui::vec2(1.0, 0.0),
+            Self::Down => egui::vec2(0.0, 1.0),
+            Self::Left => egui::vec2(-1.0, 0.0),
+            Self::Up => egui::vec2(0.0, -1.0),
+        }
+    }
+
     fn neighbor(self, (x, y): Cell, size: usize) -> Option<Cell> {
         match self {
             Self::Right if x + 1 < size => Some((x + 1, y)),
@@ -218,6 +227,8 @@ impl Board {
 enum RunState {
     Ready,
     Running,
+    /// 「1つ すすむ」で とちゅうまで うごいた ところ
+    Stepping,
     Blocked,
     KeyNeeded,
     OutOfCommands,
@@ -247,6 +258,8 @@ pub struct ThinkingGame {
     remaining: usize,
     position: Cell,
     trail: Vec<Cell>,
+    /// ぶつかった ときの ばしょと むき
+    bump: Option<(Cell, Direction)>,
     has_key: bool,
     state: RunState,
     timer: f32,
@@ -363,6 +376,7 @@ impl ThinkingGame {
             remaining: 0,
             position: start,
             trail: vec![start],
+            bump: None,
             has_key,
             state: RunState::Ready,
             timer: 0.0,
@@ -374,6 +388,7 @@ impl ThinkingGame {
         self.preview = index;
         self.position = self.boards[index].start;
         self.trail = vec![self.position];
+        self.bump = None;
         self.has_key = self.boards[index].key.is_none();
         self.exec_index = 0;
         self.remaining = 0;
@@ -403,6 +418,7 @@ impl ThinkingGame {
             }
         };
         let Some(cell) = board.open(self.position, direction, self.has_key) else {
+            self.bump = Some((self.position, direction));
             self.state = if direction.neighbor(self.position, board.size) == board.gate
                 && board.gate.is_some()
             {
@@ -443,7 +459,7 @@ impl ThinkingGame {
     ) -> bool {
         if self.state == RunState::Running {
             self.timer += ui.input(|input| input.stable_dt).min(0.05);
-            if self.timer >= 0.15 {
+            if self.timer >= 0.3 {
                 self.timer = 0.0;
                 self.advance();
             }
@@ -458,6 +474,10 @@ impl ThinkingGame {
                 } else {
                     "ゴール！ ならべた めいれいが うまく いったよ。"
                 },
+            ),
+            RunState::Blocked if self.went_outside() => (
+                PicoMood::Surprised,
+                "マップの そとに でちゃう！ 色が ついた めいれいの むきを たしかめよう。",
             ),
             RunState::Blocked => (
                 PicoMood::Surprised,
@@ -481,7 +501,11 @@ impl ThinkingGame {
             ),
             RunState::OutOfCommands => (
                 PicoMood::Surprised,
-                "ゴールの まえで めいれいが なくなったよ。のこりの みちを かんがえよう。",
+                "めいれいが なくなったよ。めいれいを たして「1つ すすむ」を おすと、ここから つづけられるよ。",
+            ),
+            RunState::Stepping => (
+                PicoMood::Normal,
+                "1つずつ ためしているよ。ピコの うごきを みて、つぎを よそうしよう。",
             ),
             RunState::Running => (
                 PicoMood::Normal,
@@ -518,7 +542,9 @@ impl ThinkingGame {
         let workshop = markers.is_some();
         let cue = match self.state {
             RunState::Cleared => VoiceCue::Clear,
+            RunState::Blocked if self.went_outside() => VoiceCue::Guide("maze.outside"),
             RunState::Blocked => VoiceCue::Guide("maze.blocked"),
+            RunState::Stepping => VoiceCue::Guide("maze.step"),
             RunState::KeyNeeded if markers.is_some() => VoiceCue::Guide("treasure.key"),
             RunState::KeyNeeded => VoiceCue::Guide("maze.need_key"),
             RunState::OutOfCommands if !workshop && self.commands.len() == self.budget => {
@@ -552,6 +578,25 @@ impl ThinkingGame {
             self.program(ui, workshop);
         }
         self.state == RunState::Cleared
+    }
+
+    fn went_outside(&self) -> bool {
+        self.bump.is_some_and(|(from, direction)| {
+            direction
+                .neighbor(from, self.boards[self.board_index].size)
+                .is_none()
+        })
+    }
+
+    /// 1マスだけ うごかす。とちゅうで とまって いたら、そこから つづける
+    fn step_once(&mut self) {
+        let resume = self.state == RunState::Stepping
+            || (self.state == RunState::OutOfCommands && self.exec_index < self.commands.len());
+        if !resume {
+            self.reset_board(0);
+        }
+        self.state = RunState::Stepping;
+        self.advance();
     }
 
     pub(crate) fn cleared_command_count(&self) -> Option<usize> {
@@ -629,6 +674,14 @@ impl ThinkingGame {
                         self.reset_board(0);
                         self.state = RunState::Running;
                         ui.ctx().request_repaint();
+                    }
+                    if !self.commands.is_empty()
+                        && ui
+                            .add(egui::Button::new("1つ すすむ").min_size(egui::vec2(44.0, 44.0)))
+                            .on_hover_text("ピコを 1マスずつ うごかして ためせるよ")
+                            .clicked()
+                    {
+                        self.step_once();
                     }
                     if !self.commands.is_empty() && ui.button("ぜんぶ けす").clicked() {
                         self.commands.clear();
@@ -730,12 +783,24 @@ impl ThinkingGame {
             );
             let board = &self.boards[self.preview];
             let current = self.preview == self.board_index;
-            let cell_size = (ui.available_width() / board.size as f32).min(57.0);
-            let (rect, _) = ui.allocate_exact_size(
-                egui::Vec2::splat(cell_size * board.size as f32),
+            // まわりに「そと」の ふちを つけて、はみだした ことが みえるように する
+            let ring = 0.45;
+            let cell_size =
+                (ui.available_width() / (board.size as f32 + 2.0 * ring)).min(78.0);
+            let margin = cell_size * ring;
+            let (outer, _) = ui.allocate_exact_size(
+                egui::Vec2::splat(cell_size * board.size as f32 + 2.0 * margin),
                 egui::Sense::hover(),
             );
-            let painter = ui.painter_at(rect);
+            let rect = outer.shrink(margin);
+            let painter = ui.painter_at(outer);
+            painter.rect_filled(outer, 10.0, Color32::from_rgb(222, 214, 198));
+            painter.rect_stroke(
+                rect.expand(1.0),
+                4.0,
+                egui::Stroke::new(2.0, Color32::from_rgb(66, 83, 87)),
+                egui::StrokeKind::Outside,
+            );
             for y in 0..board.size {
                 for x in 0..board.size {
                     let cell = (x, y);
@@ -798,6 +863,31 @@ impl ThinkingGame {
                         }
                     }
                 }
+            }
+            if current && let Some((from, direction)) = self.bump {
+                let center = rect.min
+                    + (egui::vec2(from.0 as f32, from.1 as f32) + egui::Vec2::splat(0.5))
+                        * cell_size
+                    - egui::Vec2::splat(1.0);
+                let reach = if direction.neighbor(from, board.size).is_some() {
+                    cell_size
+                } else {
+                    cell_size * 0.5 + margin * 0.5
+                };
+                let target = center + direction.delta() * reach;
+                let red = Color32::from_rgb(214, 69, 65);
+                painter.line_segment(
+                    [center + direction.delta() * cell_size * 0.3, target],
+                    egui::Stroke::new(3.0, red),
+                );
+                painter.circle_filled(target, (margin * 0.45).max(9.0), red);
+                painter.text(
+                    target,
+                    egui::Align2::CENTER_CENTER,
+                    "✕",
+                    egui::FontId::proportional((margin * 0.6).max(13.0)),
+                    Color32::WHITE,
+                );
             }
         });
     }
@@ -963,5 +1053,34 @@ mod tests {
             assert_ne!(run(&mut game), RunState::Cleared, "step {step}");
             assert!(game.exec_index > 1, "step {step} fails too early");
         }
+    }
+
+    #[test]
+    fn stepping_shows_where_pico_leaves_the_map_and_can_go_on() {
+        let mut game = ThinkingGame::for_stage(1, 1);
+        let solution = game.find_solution().unwrap();
+        // 1つめだけ ならべて、1マスずつ ためす
+        game.commands = solution[..1].to_vec();
+        game.step_once();
+        assert_eq!(game.state, RunState::Stepping);
+        assert_eq!(game.trail.len(), 2);
+        game.step_once();
+        assert_eq!(game.state, RunState::OutOfCommands);
+        // めいれいを たせば、いまの ばしょから つづく
+        game.commands.extend_from_slice(&solution[1..]);
+        let at = game.position;
+        game.step_once();
+        assert_eq!(game.trail.len(), 3, "kept going from {at:?}");
+        while game.state == RunState::Stepping {
+            game.step_once();
+        }
+        assert_eq!(game.state, RunState::Cleared);
+
+        // スタートは いちばん したの れつ。したへ いくと マップの そと
+        game.commands = vec![Command::Move(Direction::Down, 1)];
+        game.state = RunState::Ready;
+        game.step_once();
+        assert_eq!(game.state, RunState::Blocked);
+        assert!(game.went_outside());
     }
 }
